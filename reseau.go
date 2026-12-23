@@ -10,7 +10,9 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -24,6 +26,7 @@ type Reseau struct {
 	BoxDetail  string `json:"boxDetail"`
 	IPBox      string `json:"ipBox"`
 	VitesseLAN int    `json:"vitesseLan"` // Mbit/s de la carte réseau, 0 = inconnue
+	Veille     bool   `json:"veille"`     // rien à partager : le port reste fermé
 
 	arreter   func()
 	signature string
@@ -95,22 +98,52 @@ func aiguiller(ln net.Listener) (clair, chiffre *ecouteur) {
 }
 
 // servirDouble sert enClair en HTTP et chiffre en HTTPS sur le même écouteur.
-func servirDouble(ln net.Listener, c tls.Certificate, enClair, chiffre http.Handler) (arreter func()) {
+// Le certificat est redemandé à chaque connexion : un renouvellement est pris sans redémarrer.
+func servirDouble(ln net.Listener, cert func() tls.Certificate, enClair, chiffre http.Handler) (arreter func()) {
 	muet := log.New(io.Discard, "", 0)
 	a, b := aiguiller(ln)
 	s1 := &http.Server{Handler: enClair, ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 2 * time.Minute, ErrorLog: muet}
 	s2 := &http.Server{Handler: chiffre, ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 2 * time.Minute, ErrorLog: muet,
 		TLSNextProto: map[string]func(*http.Server, *tls.Conn, http.Handler){}}
 	go s1.Serve(a)
-	go s2.Serve(tls.NewListener(b, &tls.Config{Certificates: []tls.Certificate{c}, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}))
+	go s2.Serve(tls.NewListener(b, &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"},
+		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { c := cert(); return &c, nil }}))
 	return func() { ln.Close(); s1.Close(); s2.Close() }
 }
 
+// certsLus garde le certificat personnalisé en mémoire et le relit quand ses fichiers changent.
+type certsLus struct {
+	mu     sync.Mutex
+	vu     time.Time
+	source string
+	cert   tls.Certificate
+	ok     bool
+}
+
 func (m *Moteur) certificat(c Config) tls.Certificate {
-	if c.Cert != "" {
-		if x, err := tls.LoadX509KeyPair(c.Cert, c.Cle); err == nil {
-			return x
+	if c.Cert == "" {
+		return m.cert
+	}
+	l := &m.certs
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if time.Since(l.vu) > 30*time.Second || !strings.HasPrefix(l.source, c.Cert+"\n"+c.Cle+"\n") {
+		l.vu = time.Now()
+		source := c.Cert + "\n" + c.Cle + "\n"
+		for _, f := range []string{c.Cert, c.Cle} {
+			if i, err := os.Stat(f); err == nil {
+				source += fmt.Sprint(i.ModTime().UnixNano(), i.Size(), " ")
+			}
 		}
+		if source != l.source || !l.ok {
+			x, err := tls.LoadX509KeyPair(c.Cert, c.Cle)
+			if l.source, l.ok = source, err == nil; l.ok {
+				l.cert = x
+			}
+		}
+	}
+	if l.ok {
+		return l.cert
 	}
 	return m.cert
 }
@@ -151,9 +184,9 @@ func (m *Moteur) ouvrir(port int, c Config) error {
 	if m.proxy {
 		enClair = m
 	}
-	arr := servirDouble(ln, m.certificat(c), enClair, m)
+	arr := servirDouble(ln, func() tls.Certificate { return m.certificat(c) }, enClair, m)
 	m.mu.Lock()
-	m.reseau.arreter, m.reseau.Port, m.reseau.Erreur = arr, port, ""
+	m.reseau.arreter, m.reseau.Port, m.reseau.Erreur, m.reseau.Veille = arr, port, "", false
 	m.mu.Unlock()
 	return nil
 }
@@ -199,7 +232,25 @@ func (m *Moteur) passerReseau() time.Duration {
 	sig := fmt.Sprint(c.Port, c.Cert, c.Cle)
 	port, change := m.reseau.Port, sig != m.reseau.signature
 	m.reseau.signature = sig
+	utile := false
+	for _, p := range m.partages {
+		utile = utile || !p.Pause && !p.expire()
+	}
 	m.mu.Unlock()
+
+	// Rien à partager : aucun port ouvert, ni sur ce PC ni sur la box.
+	if !utile {
+		m.fermerReseau()
+		locale, publique := ipLocale(), ipPublique()
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.reseau.Locale, m.reseau.VitesseLAN = locale.String(), vitesseCarte(locale)
+		if publique != "" {
+			m.reseau.Publique = publique
+		}
+		m.reseau.Veille, m.reseau.Erreur, m.reseau.Box, m.reseau.BoxDetail, m.reseau.IPBox = true, "", "", "", ""
+		return 20 * time.Minute
+	}
 
 	if change || port == 0 {
 		m.fermerReseau()
@@ -323,7 +374,11 @@ func (m *Moteur) testerAcces(ctx context.Context) (bool, string) {
 	if port == 0 {
 		port = m.reseau.Port
 	}
+	veille := m.reseau.Veille
 	m.mu.Unlock()
+	if veille {
+		return false, "Rien n'est partagé pour l'instant : le port reste fermé. Crée un partage, puis refais le test."
+	}
 	if hote == "" || port == 0 {
 		return false, "Adresse publique inconnue : vérifie ta connexion Internet."
 	}

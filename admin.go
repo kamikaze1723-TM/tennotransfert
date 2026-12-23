@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -30,12 +32,13 @@ type Admin struct {
 	hote    string // Host attendu, sur PC (bloque le « DNS rebinding »)
 	cle     string
 	cookie  string
-	sur     bool // cookie réservé au HTTPS
 	quitter func()
 
 	mu       sync.Mutex
 	sessions map[string]time.Time
 	essai    sync.Mutex
+	attente  atomic.Int32      // connexions qui attendent leur tour
+	rates    map[string]*echec // par adresse IP
 	aOuvrir  map[string]string // demandé par un second lancement : dossier ou lien
 }
 
@@ -76,8 +79,65 @@ func (a *Admin) connecte(r *http.Request) bool {
 	return ok
 }
 
-func (a *Admin) poserCookie(w http.ResponseWriter, v string, age int) {
-	http.SetCookie(w, &http.Cookie{Name: a.cookie, Value: v, Path: "/", HttpOnly: true, Secure: a.sur, SameSite: http.SameSiteStrictMode, MaxAge: age})
+// Le cookie est réservé au HTTPS dès que la page en vient, y compris à travers un reverse proxy.
+func (a *Admin) poserCookie(w http.ResponseWriter, r *http.Request, v string, age int) {
+	sur := r.TLS != nil || a.m.proxy && r.Header.Get("X-Forwarded-Proto") == "https"
+	http.SetCookie(w, &http.Cookie{Name: a.cookie, Value: v, Path: "/", HttpOnly: true, Secure: sur, SameSite: http.SameSiteStrictMode, MaxAge: age})
+}
+
+// ---- Essais de mot de passe : cinq par adresse, puis une attente qui double ----
+
+type echec struct {
+	n       int
+	dernier time.Time
+}
+
+func (e *echec) attente() time.Duration {
+	if e.n < 5 {
+		return 0
+	}
+	return time.Until(e.dernier.Add(min(5*time.Minute, 30*time.Second<<min(e.n-5, 4))))
+}
+
+func (a *Admin) bloque(ip string) time.Duration {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	e := a.rates[ip]
+	if e == nil {
+		return 0
+	}
+	if time.Since(e.dernier) > 15*time.Minute {
+		delete(a.rates, ip)
+		return 0
+	}
+	return e.attente()
+}
+
+func (a *Admin) rater(ip string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.rates == nil {
+		a.rates = map[string]*echec{}
+	}
+	if len(a.rates) > 5000 {
+		for k, e := range a.rates {
+			if time.Since(e.dernier) > 15*time.Minute {
+				delete(a.rates, k)
+			}
+		}
+	}
+	e := a.rates[ip]
+	if e == nil {
+		e = &echec{}
+		a.rates[ip] = e
+	}
+	e.n, e.dernier = e.n+1, time.Now()
+}
+
+func trop(w http.ResponseWriter, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusTooManyRequests)
+	json.NewEncoder(w).Encode(map[string]string{"erreur": msg})
 }
 
 func repondre(w http.ResponseWriter, v any, err error) {
@@ -105,7 +165,7 @@ func (a *Admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/" && r.Method == http.MethodGet {
 		if k := r.URL.Query().Get("cle"); a.cle != "" && subtle.ConstantTimeCompare([]byte(k), []byte(a.cle)) == 1 {
-			a.poserCookie(w, a.cle, 0)
+			a.poserCookie(w, r, a.cle, 0)
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
@@ -145,21 +205,37 @@ func (a *Admin) seConnecter(w http.ResponseWriter, r *http.Request) {
 		repondre(w, nil, err)
 		return
 	}
+	ip := ipClient(r, a.m.proxy)
+	if d := a.bloque(ip); d > 0 {
+		trop(w, fmt.Sprintf("trop d'essais : attends %d secondes", int(d.Seconds())+1))
+		return
+	}
+	// File courte : une rafale d'essais ne doit pas faire attendre le vrai propriétaire.
+	if a.attente.Add(1) > 8 {
+		a.attente.Add(-1)
+		trop(w, "trop de connexions en même temps, réessaie dans un instant")
+		return
+	}
 	a.essai.Lock() // un essai à la fois, et une pause après chaque erreur
+	a.attente.Add(-1)
 	defer a.essai.Unlock()
 	a.m.mu.Lock()
 	hache := a.m.mdp
 	a.m.mu.Unlock()
 	if !verifierMDP(hache, q.MotDePasse) {
+		a.rater(ip)
+		log.Printf("administration : mot de passe refusé depuis %s", ip)
 		time.Sleep(time.Second)
 		repondre(w, nil, errors.New("mot de passe incorrect"))
 		return
 	}
+	log.Printf("administration : connexion depuis %s", ip)
 	s := alea(32)
 	a.mu.Lock()
+	delete(a.rates, ip)
 	a.sessions[s] = time.Now()
 	a.mu.Unlock()
-	a.poserCookie(w, s, 30*24*3600)
+	a.poserCookie(w, r, s, 30*24*3600)
 	repondre(w, nil, nil)
 }
 
@@ -178,6 +254,7 @@ type vuePartage struct {
 	Analyse   bool          `json:"analyse"`
 	Erreur    string        `json:"erreur"`
 	Ignores   int           `json:"ignores"`
+	Sensibles int           `json:"sensibles"`
 	Total     int64         `json:"total"`
 	Nb        int           `json:"nb"`
 	Fini      bool          `json:"fini"`
@@ -198,7 +275,7 @@ func (a *Admin) etat() json.RawMessage {
 	ps := []vuePartage{}
 	var montant, descendant float64
 	for _, p := range m.partages {
-		v := vuePartage{Partage: p, Lien: m.lien(p), Analyse: p.analyse, Erreur: p.erreur, Ignores: p.ignores,
+		v := vuePartage{Partage: p, Lien: m.lien(p), Analyse: p.analyse, Erreur: p.erreur, Ignores: p.ignores, Sensibles: p.sensibles,
 			Total: p.total, Nb: p.nb, Fini: p.expire(), Visiteurs: []vueVisiteur{}}
 		if m.bureau && m.reseau.Port != 0 && m.reseau.Locale != "" {
 			v.Local = m.lienVers(p, m.reseau.Locale, m.reseau.Port)
@@ -315,11 +392,12 @@ func (a *Admin) api(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var q struct {
-		ID, Action, Chemin, Nom, Lien, Dest, MotDePasse string
-		Elements                                        []string
-		Depots                                          []depot
-		Heures                                          int
-		Reglages                                        *Config
+		ID, Action, Chemin, Nom, Lien, Dest, MotDePasse, Ancien string
+		Fusion                                                  bool
+		Elements                                                []string
+		Depots                                                  []depot
+		Heures                                                  int
+		Reglages                                                *Config
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&q); err != nil {
 		repondre(w, nil, err)
@@ -345,7 +423,7 @@ func (a *Admin) api(w http.ResponseWriter, r *http.Request) {
 		}
 		repondre(w, map[string]any{"nom": l.Nom, "total": l.Total, "nb": len(l.Fichiers)}, nil)
 	case "recevoir":
-		_, err := m.recevoir(r.Context(), q.Lien, q.Dest)
+		_, err := m.recevoir(r.Context(), q.Lien, q.Dest, q.Fusion)
 		repondre(w, nil, err)
 	case "reception":
 		repondre(w, nil, m.actionReception(q.ID, q.Action))
@@ -402,6 +480,22 @@ func (a *Admin) api(w http.ResponseWriter, r *http.Request) {
 			repondre(w, nil, errors.New("choisis un mot de passe d'au moins 10 caractères"))
 			return
 		}
+		// L'ancien est exigé : une session volée ne suffit pas à s'approprier le serveur.
+		a.essai.Lock()
+		m.mu.Lock()
+		hache := m.mdp
+		m.mu.Unlock()
+		bon := verifierMDP(hache, q.Ancien)
+		if !bon {
+			time.Sleep(time.Second)
+		}
+		a.essai.Unlock()
+		if !bon {
+			log.Printf("administration : changement de mot de passe refusé depuis %s", ipClient(r, m.proxy))
+			repondre(w, nil, errors.New("mot de passe actuel incorrect"))
+			return
+		}
+		log.Printf("administration : mot de passe changé depuis %s", ipClient(r, m.proxy))
 		k := hacher(q.MotDePasse)
 		m.mu.Lock()
 		m.mdp = k
@@ -417,7 +511,7 @@ func (a *Admin) api(w http.ResponseWriter, r *http.Request) {
 			delete(a.sessions, c.Value)
 			a.mu.Unlock()
 		}
-		a.poserCookie(w, "", -1)
+		a.poserCookie(w, r, "", -1)
 		repondre(w, nil, nil)
 	case "quitter":
 		if !m.bureau {

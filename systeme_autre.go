@@ -24,6 +24,7 @@ func oublierAncienNom()               {}
 func fenetresExplorateur() []string   { return filepath.SplitList(os.Getenv("TENNO_ESSAI_EXPLORATEUR")) }
 func antiVeille(bool)                 {}
 func notifier(_, _ string)            {}
+func marquerWeb(string)               {}
 func boucleIcone(_, _ func())         {}
 func fermerIcone()                    {}
 func erreurFatale(s string)           { fmt.Fprintln(os.Stderr, "ERREUR :", s) }

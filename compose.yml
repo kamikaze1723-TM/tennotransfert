@@ -4,6 +4,9 @@ services:
     # Une fois l'image poussée sur GitHub, remplace « build: . » par :
     # image: ghcr.io/TON-COMPTE/tennotransfert:latest
     restart: unless-stopped
+    read_only: true               # seuls /data et /config sont modifiables
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       TENNO_MOT_DE_PASSE: ${TENNO_MOT_DE_PASSE:?crée un fichier .env avec TENNO_MOT_DE_PASSE=...}
       TENNO_ADRESSE: ${TENNO_ADRESSE:-}      # IP ou domaine du serveur ; vide = détecté

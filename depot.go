@@ -17,6 +17,9 @@ type depot struct {
 	Enfants []string // quelques noms contenus, pour un dossier
 }
 
+// dureeDepot : un partage créé sans passer par la fenêtre de choix expire au bout de 7 jours.
+const dureeDepot = 7 * 24
+
 var errDepot = errors.New("Windows n'a pas indiqué où se trouve cet élément, choisis-le ici")
 
 func (d depot) dans(parent string) bool {
@@ -77,13 +80,13 @@ func (m *Moteur) deposer(ds []depot) error {
 		return errDepot
 	}
 	if len(ds) == 1 && ds[0].Dossier {
-		_, err := m.partager(filepath.Join(trouves[0], ds[0].Nom), nil, 0)
+		_, err := m.partager(filepath.Join(trouves[0], ds[0].Nom), nil, dureeDepot)
 		return err
 	}
 	noms := []string{}
 	for _, d := range ds {
 		noms = append(noms, d.Nom)
 	}
-	_, err := m.partager(trouves[0], noms, 0)
+	_, err := m.partager(trouves[0], noms, dureeDepot)
 	return err
 }

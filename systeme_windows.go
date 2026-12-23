@@ -178,6 +178,12 @@ func vitesseCarte(ip net.IP) int {
 	return int(l.Speed / 1000000) // plafonne à 4294 : au-delà, Windows ne dit pas plus ici
 }
 
+// marquerWeb dit à Windows que le fichier vient d'Internet : SmartScreen et le
+// mode protégé d'Office s'appliquent, comme après un téléchargement du navigateur.
+func marquerWeb(p string) {
+	os.WriteFile(p+":Zone.Identifier", []byte("[ZoneTransfer]\r\nZoneId=3\r\n"), 0o644)
+}
+
 func ouvrirDossier(p string) error {
 	return exec.Command(filepath.Join(os.Getenv("SystemRoot"), "explorer.exe"), p).Start()
 }

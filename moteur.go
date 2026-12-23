@@ -28,6 +28,8 @@ type Moteur struct {
 	partages   []*Partage
 	receptions []*Reception
 	cert       tls.Certificate
+	certs      certsLus
+	sansPrive  bool // version serveur : ne reçoit rien depuis une adresse interne
 	envoi      limiteur
 	recep      limiteur
 	reseau     Reseau

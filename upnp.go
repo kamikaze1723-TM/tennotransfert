@@ -165,14 +165,26 @@ func rediriger(base *url.URL, locale net.IP, ports []int) (int, string, func(), 
 	if err != nil {
 		return 0, "", nil, err
 	}
-	ctrl := base.ResolveReference(rel).String()
+	abs := base.ResolveReference(rel)
+	if abs.Host != base.Host { // un appareil du réseau ne doit pas nous faire écrire ailleurs
+		return 0, "", nil, errors.New("la box donne une adresse de commande qui n'est pas la sienne")
+	}
+	ctrl := abs.String()
 	var cible string
 	port := 0
 	for _, p := range ports {
 		cible = fmt.Sprintf("<NewRemoteHost></NewRemoteHost><NewExternalPort>%d</NewExternalPort><NewProtocol>TCP</NewProtocol>", p)
-		_, err = soap(ctrl, s.Type, "AddPortMapping", cible+fmt.Sprintf(
-			"<NewInternalPort>%d</NewInternalPort><NewInternalClient>%s</NewInternalClient><NewEnabled>1</NewEnabled><NewPortMappingDescription>TennoTransfert</NewPortMappingDescription><NewLeaseDuration>0</NewLeaseDuration>",
-			p, locale))
+		// Bail d'une heure, renouvelé à chaque passage : après un plantage, la box referme seule.
+		// Code 725 : la box ne connaît que les redirections permanentes.
+		for _, bail := range []int{3600, 0} {
+			_, err = soap(ctrl, s.Type, "AddPortMapping", cible+fmt.Sprintf(
+				"<NewInternalPort>%d</NewInternalPort><NewInternalClient>%s</NewInternalClient><NewEnabled>1</NewEnabled><NewPortMappingDescription>TennoTransfert</NewPortMappingDescription><NewLeaseDuration>%d</NewLeaseDuration>",
+				p, locale, bail))
+			var r refus
+			if !errors.As(err, &r) || r.code != "725" {
+				break
+			}
+		}
 		if err == nil {
 			port = p
 			break

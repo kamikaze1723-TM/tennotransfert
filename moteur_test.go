@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"net"
 	"os"
 	"path/filepath"
@@ -80,16 +81,27 @@ func TestTransfert(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer servirDouble(ln, a.cert, a, a)()
+	defer servirDouble(ln, func() tls.Certificate { return a.cert }, a, a)()
 	p, err := a.partager(src, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	lien := a.lienVers(p, "127.0.0.1", ln.Addr().(*net.TCPAddr).Port)
-	if _, err := b.recevoir(context.Background(), lien[:len(lien)-4]+"zzzz", dst); err == nil {
+	if _, err := b.recevoir(context.Background(), lien[:len(lien)-4]+"zzzz", dst, false); err == nil {
 		t.Fatal("empreinte fausse acceptée")
 	}
-	r, err := b.recevoir(context.Background(), lien, dst)
+	// Un dossier du même nom est déjà là : il faut un accord, puis son contenu est remplacé.
+	os.MkdirAll(filepath.Join(dst, "jeu"), 0o755)
+	os.WriteFile(filepath.Join(dst, "jeu", "zero"), []byte("ancien"), 0o644)
+	if _, err := b.recevoir(context.Background(), lien, dst, false); err != errExiste {
+		t.Fatal("dossier existant rempli sans accord :", err)
+	}
+	b.sansPrive = true
+	if _, err := b.recevoir(context.Background(), lien, dst, true); err == nil {
+		t.Fatal("adresse interne acceptée")
+	}
+	b.sansPrive = false
+	r, err := b.recevoir(context.Background(), lien, dst, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,6 +122,14 @@ func TestTransfert(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dst, "jeu", "a", "vide")); err != nil {
 		t.Error(err)
 	}
+	if estWindows {
+		if z, err := os.ReadFile(filepath.Join(dst, "jeu", "gros.bin") + ":Zone.Identifier"); err != nil || !bytes.Contains(z, []byte("ZoneId=3")) {
+			t.Error("marque du Web absente :", err)
+		}
+	}
+	if i, err := os.Stat(filepath.Join(dst, "jeu", "gros.bin")); err != nil || i.ModTime().Unix() != func() int64 { j, _ := os.Stat(filepath.Join(src, "gros.bin")); return j.ModTime().Unix() }() {
+		t.Error("date du fichier perdue")
+	}
 	a.actionPartage(p.ID, "supprimer")
 	if _, err := b.apercu(context.Background(), lien); err == nil {
 		t.Error("lien encore valable après suppression")
@@ -117,6 +137,9 @@ func TestTransfert(t *testing.T) {
 }
 
 func TestDepot(t *testing.T) {
+	if estWindows {
+		t.Skip("les dossiers ouverts ne se simulent que hors de Windows")
+	}
 	d := t.TempDir()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("TENNO_ESSAI_EXPLORATEUR", d)

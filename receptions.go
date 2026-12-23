@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -14,10 +15,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
 const (
+	listeMax   = 64 << 20 // taille maximale de la liste des fichiers d'un partage
 	tailleBloc = 32 << 20
 	suffixe    = ".partage-partiel" // nom d'origine gardé : les réceptions entamées reprennent
 
@@ -63,7 +66,15 @@ func versHTTP(lien string) string {
 	return lien
 }
 
-func analyserLien(lien string, conns int) (*source, error) {
+// adresseInterne : cette machine, le réseau local ou celui de l'hébergeur.
+func adresseInterne(ip net.IP) bool {
+	_, partagee, _ := net.ParseCIDR("100.64.0.0/10")
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() || ip.IsMulticast() ||
+		ip.IsLinkLocalUnicast() || partagee.Contains(ip)
+}
+
+// sansPrive refuse les adresses internes, vérifiées après la résolution du nom.
+func analyserLien(lien string, conns int, sansPrive bool) (*source, error) {
 	lien = strings.TrimSpace(lien)
 	lien = versHTTP(lien)
 	u, err := url.Parse(lien)
@@ -85,8 +96,18 @@ func analyserLien(lien string, conns int) (*source, error) {
 			return definitif{errors.New("le PC qui répond n'est pas celui du lien")}
 		}
 	}
+	d := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+	if sansPrive {
+		d.Control = func(_, adresse string, _ syscall.RawConn) error {
+			h, _, _ := net.SplitHostPort(adresse)
+			if ip := net.ParseIP(h); ip == nil || adresseInterne(ip) {
+				return definitif{errors.New("ce lien pointe vers une adresse interne, refusée sur un serveur (TENNO_RESEAU_LOCAL=1 pour l'autoriser)")}
+			}
+			return nil
+		}
+	}
 	return &source{"https://" + u.Host + "/" + url.PathEscape(jeton) + "/", &http.Client{Transport: &http.Transport{
-		MaxIdleConnsPerHost: conns, ResponseHeaderTimeout: 30 * time.Second, TLSHandshakeTimeout: 15 * time.Second,
+		DialContext: d.DialContext, MaxIdleConnsPerHost: conns, ResponseHeaderTimeout: 30 * time.Second, TLSHandshakeTimeout: 15 * time.Second,
 		IdleConnTimeout: time.Minute, ReadBufferSize: 256 << 10, TLSClientConfig: t,
 		// HTTP/2 désactivé : plusieurs connexions TCP vont plus vite qu'une seule.
 		TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{},
@@ -121,7 +142,11 @@ func (s *source) liste(ctx context.Context) (*liste, error) {
 		return nil, refus2(r)
 	}
 	l := &liste{}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 512<<20)).Decode(l); err != nil {
+	lu := &io.LimitedReader{R: r.Body, N: listeMax + 1}
+	if err := json.NewDecoder(lu).Decode(l); err != nil {
+		if lu.N <= 0 {
+			return nil, definitif{errors.New("liste de fichiers trop longue pour être acceptée")}
+		}
 		return nil, err
 	}
 	if !nomSur(l.Nom) || strings.Contains(l.Nom, "/") {
@@ -184,7 +209,7 @@ func message(err error) string {
 }
 
 func (m *Moteur) apercu(ctx context.Context, lien string) (*liste, error) {
-	s, err := analyserLien(lien, 1)
+	s, err := analyserLien(lien, 1, m.sansPrive)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +217,11 @@ func (m *Moteur) apercu(ctx context.Context, lien string) (*liste, error) {
 	return s.liste(ctx)
 }
 
-func (m *Moteur) recevoir(ctx context.Context, lien, dest string) (*Reception, error) {
+// errExiste : le dossier d'arrivée contient déjà quelque chose, il faut l'accord de l'utilisateur.
+var errExiste = errors.New("ce dossier existe déjà à cet endroit")
+
+// recevoir lance une réception. fusion : accepte d'écrire dans un dossier déjà rempli.
+func (m *Moteur) recevoir(ctx context.Context, lien, dest string, fusion bool) (*Reception, error) {
 	dest, err := m.dossierAutorise(dest)
 	if err != nil {
 		return nil, err
@@ -203,6 +232,13 @@ func (m *Moteur) recevoir(ctx context.Context, lien, dest string) (*Reception, e
 	}
 	r := &Reception{ID: alea(6), Lien: strings.TrimSpace(lien), Nom: l.Nom, Dest: filepath.Join(dest, l.Nom),
 		Cree: time.Now().Unix(), Total: l.Total, Nb: len(l.Fichiers)}
+	// Le nom vient de l'expéditeur : pas question de remplir en silence un dossier existant.
+	m.mu.Lock()
+	connue := slices.ContainsFunc(m.receptions, func(q *Reception) bool { return strings.EqualFold(q.Dest, r.Dest) })
+	m.mu.Unlock()
+	if es, err := os.ReadDir(r.Dest); !fusion && !connue && err == nil && len(es) > 0 {
+		return nil, errExiste
+	}
 	// Même dossier d'arrivée : on remplace l'ancienne réception et on reprend où elle en était.
 	for {
 		m.mu.Lock()
@@ -338,7 +374,9 @@ func (m *Moteur) lancer(r *Reception) {
 
 type envoi struct {
 	fichier
-	dest     string
+	racine   *os.Root // dossier d'arrivée : rien ne s'écrit en dehors, même par un lien symbolique
+	dest     string   // chemin dans ce dossier
+	abs      string
 	mu       sync.Mutex
 	pret     sync.Once
 	f        *os.File
@@ -363,7 +401,7 @@ func (e *envoi) sauver(force bool) {
 	b := append([]byte(e.entete()), e.faits...)
 	e.mu.Unlock()
 	if e.f.Sync() == nil {
-		os.WriteFile(e.part()+".etat", b, 0o644)
+		e.racine.WriteFile(e.part()+".etat", b, 0o644)
 	}
 	e.derniere = time.Now()
 }
@@ -374,14 +412,16 @@ func (e *envoi) ouvrir() {
 			e.err = definitif{e.err}
 		}
 	}()
-	if e.err = os.MkdirAll(filepath.Dir(e.dest), 0o755); e.err != nil {
-		return
+	if d := filepath.Dir(e.dest); d != "." {
+		if e.err = e.racine.MkdirAll(d, 0o755); e.err != nil {
+			return
+		}
 	}
 	reprise := false
-	if b, err := os.ReadFile(e.part() + ".etat"); err == nil {
+	if b, err := e.racine.ReadFile(e.part() + ".etat"); err == nil {
 		h := e.entete()
 		if len(b) == len(h)+len(e.faits) && string(b[:len(h)]) == h {
-			if i, err := os.Stat(e.part()); err == nil && i.Size() == e.Taille {
+			if i, err := e.racine.Stat(e.part()); err == nil && i.Size() == e.Taille {
 				copy(e.faits, b[len(h):])
 				reprise = true
 			}
@@ -391,7 +431,7 @@ func (e *envoi) ouvrir() {
 	if !reprise {
 		mode |= os.O_TRUNC
 	}
-	if e.f, e.err = os.OpenFile(e.part(), mode, 0o644); e.err != nil {
+	if e.f, e.err = e.racine.OpenFile(e.part(), mode, 0o644); e.err != nil {
 		return
 	}
 	e.err = e.f.Truncate(e.Taille) // réserve la place
@@ -409,7 +449,7 @@ func (e *envoi) terminer() error {
 	// Avant le renommage : un antivirus peut tenir le fichier un court instant.
 	var err error
 	for i := range 20 {
-		if err = os.Rename(e.part(), e.dest); err == nil {
+		if err = e.racine.Rename(e.part(), e.dest); err == nil {
 			break
 		}
 		time.Sleep(time.Duration(i+1) * 50 * time.Millisecond)
@@ -417,18 +457,19 @@ func (e *envoi) terminer() error {
 	if err != nil {
 		return err
 	}
-	os.Remove(e.part() + ".etat")
+	e.racine.Remove(e.part() + ".etat")
+	marquerWeb(e.abs) // avant la date : l'écrire la modifierait
 	t := time.UnixMilli(e.Mtime)
-	return os.Chtimes(e.dest, t, t)
+	return e.racine.Chtimes(e.dest, t, t)
 }
 
-func complet(dest string, f fichier) bool {
-	s, err := os.Stat(dest)
+func complet(racine *os.Root, dest string, f fichier) bool {
+	s, err := racine.Stat(dest)
 	return err == nil && s.Mode().IsRegular() && s.Size() == f.Taille && s.ModTime().Unix() == f.Mtime/1000
 }
 
 func (m *Moteur) telecharger(ctx context.Context, r *Reception, conns int) error {
-	s, err := analyserLien(r.Lien, conns)
+	s, err := analyserLien(r.Lien, conns, m.sansPrive)
 	if err != nil {
 		return err
 	}
@@ -445,20 +486,25 @@ func (m *Moteur) telecharger(ctx context.Context, r *Reception, conns int) error
 	if err := os.MkdirAll(r.Dest, 0o755); err != nil {
 		return definitif{err}
 	}
+	racine, err := os.OpenRoot(r.Dest)
+	if err != nil {
+		return definitif{err}
+	}
+	defer racine.Close()
 	for _, d := range l.Dossiers {
-		if err := os.MkdirAll(filepath.Join(r.Dest, filepath.FromSlash(d)), 0o755); err != nil {
+		if err := racine.MkdirAll(filepath.FromSlash(d), 0o755); err != nil {
 			return definitif{err}
 		}
 	}
 	var aFaire []*envoi
 	var besoin int64
 	for _, f := range l.Fichiers {
-		e := &envoi{fichier: f, dest: filepath.Join(r.Dest, filepath.FromSlash(f.Chemin))}
-		if complet(e.dest, f) {
+		e := &envoi{fichier: f, racine: racine, dest: filepath.FromSlash(f.Chemin), abs: filepath.Join(r.Dest, filepath.FromSlash(f.Chemin))}
+		if complet(racine, e.dest, f) {
 			c.ajouter(f.debut, f.Taille)
 			continue
 		}
-		if i, err := os.Stat(e.part()); err != nil || i.Size() != f.Taille {
+		if i, err := racine.Stat(e.part()); err != nil || i.Size() != f.Taille {
 			besoin += f.Taille
 		}
 		aFaire = append(aFaire, e)

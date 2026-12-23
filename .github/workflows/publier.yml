@@ -3,33 +3,49 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+# Rien par défaut : chaque tâche demande seulement ce qu'il lui faut.
 permissions:
-  contents: write
-  packages: write
+  contents: read
 jobs:
   publier:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      # Actions épinglées par commit : une étiquette peut être déplacée, pas un commit.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with: { go-version-file: go.mod, cache: false }
       - run: go vet . && go test .
+      - name: Failles connues de Go
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest .
       - name: Nom de l'image
         id: nom
         run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           push: true
           tags: |
             ${{ steps.nom.outputs.image }}:latest
             ${{ steps.nom.outputs.image }}:${{ github.ref_name }}
+  version:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: publier
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with: { go-version-file: go.mod, cache: false }
       - name: Programmes à télécharger
-        if: startsWith(github.ref, 'refs/tags/v')
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o TennoTransfert.exe .
           CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o tennotransfert-linux-amd64 .
-          gh release create "$GITHUB_REF_NAME" TennoTransfert.exe tennotransfert-linux-amd64 --generate-notes
+          sha256sum TennoTransfert.exe tennotransfert-linux-amd64 > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" TennoTransfert.exe tennotransfert-linux-amd64 SHA256SUMS.txt --generate-notes

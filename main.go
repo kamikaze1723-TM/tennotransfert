@@ -8,6 +8,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -247,7 +248,7 @@ func serveur() error {
 	if err != nil {
 		return err
 	}
-	m.racine, m.proxy = racine, oui("TENNO_PROXY")
+	m.racine, m.proxy, m.sansPrive = racine, oui("TENNO_PROXY"), !oui("TENNO_RESEAU_LOCAL")
 	if premier {
 		m.cfg.Reception, m.cfg.UPnP, m.cfg.PortAuto, m.cfg.Demarrage, m.cfg.LiensApp = racine, false, false, false, false
 	}
@@ -278,19 +279,24 @@ func serveur() error {
 	}
 	m.sauver()
 
-	adresse := env("TENNO_ADMIN", ":8444")
+	adresse := env("TENNO_ADMIN", "127.0.0.1:8444")
 	ln, err := net.Listen("tcp", adresse)
 	if err != nil {
 		return err
 	}
-	a := &Admin{m: m, cookie: "partage_admin", sur: !m.proxy, sessions: map[string]time.Time{}}
+	a := &Admin{m: m, cookie: "partage_admin", sessions: map[string]time.Time{}}
 	var enClair http.Handler = a
 	if !m.proxy {
 		enClair = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "https://"+r.Host+"/", http.StatusTemporaryRedirect)
 		})
 	}
-	servirDouble(ln, m.certificat(m.cfg), enClair, a)
+	servirDouble(ln, func() tls.Certificate {
+		m.mu.Lock()
+		c := m.cfg
+		m.mu.Unlock()
+		return m.certificat(c)
+	}, enClair, a)
 	m.demarrer()
 	fmt.Printf("\n  TennoTransfert %s\n  Fichiers       : %s\n  Partage public : port %d\n  Administration : https://<ton-serveur>%s\n\n", version, racine, m.cfg.Port, adresse[strings.LastIndex(adresse, ":"):])
 	<-signaux()

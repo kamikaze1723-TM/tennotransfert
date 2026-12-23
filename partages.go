@@ -59,6 +59,7 @@ type Partage struct {
 	analyse   bool
 	erreur    string
 	ignores   int
+	sensibles int
 	total     int64
 	nb        int
 	parID     map[string]fichier
@@ -135,6 +136,16 @@ func scanner(racine, nom string, seulement []string) (*liste, int, error) {
 	return l, ignores, err
 }
 
+// sensible : un nom qu'on partage rarement exprès (clés, mots de passe, dépôt de code).
+func sensible(rel string) bool {
+	n := strings.ToLower(rel[strings.LastIndex(rel, "/")+1:])
+	switch n {
+	case ".env", ".git", ".ssh", ".gnupg", ".aws", ".kube", ".npmrc", ".netrc", ".htpasswd", "id_rsa", "id_ed25519", "wallet.dat":
+		return true
+	}
+	return slices.Contains([]string{".pem", ".key", ".kdbx", ".pfx", ".p12", ".ppk"}, filepath.Ext(n))
+}
+
 func (m *Moteur) analyser(p *Partage) {
 	m.mu.Lock()
 	if p.analyse {
@@ -150,6 +161,22 @@ func (m *Moteur) analyser(p *Partage) {
 		l.Exe = exeWindows() != ""
 		b, err = json.Marshal(l)
 	}
+	if err == nil && len(b) > listeMax {
+		err = errors.New("trop de fichiers pour un seul lien, partage plutôt ses sous-dossiers un par un")
+	}
+	sensibles := 0
+	if err == nil {
+		for _, d := range l.Dossiers {
+			if sensible(d) {
+				sensibles++
+			}
+		}
+		for _, f := range l.Fichiers {
+			if sensible(f.Chemin) {
+				sensibles++
+			}
+		}
+	}
 	if err == nil && len(p.Elements) > 0 && len(l.Fichiers)+len(l.Dossiers) == 0 {
 		err = errors.New("les fichiers choisis n'existent plus")
 	}
@@ -160,7 +187,7 @@ func (m *Moteur) analyser(p *Partage) {
 		p.erreur = "Dossier illisible : " + err.Error()
 		return
 	}
-	p.json, p.nb, p.ignores = b, len(l.Fichiers), ignores
+	p.json, p.nb, p.ignores, p.sensibles = b, len(l.Fichiers), ignores, sensibles
 	if p.total != l.Total {
 		p.visiteurs = map[string]*visiteur{} // la carte n'a plus la même échelle
 	}
@@ -210,6 +237,7 @@ func (m *Moteur) partager(chemin string, elements []string, heures int) (*Partag
 	m.partages = append([]*Partage{p}, m.partages...)
 	m.sauver()
 	m.mu.Unlock()
+	m.reveillerReseau() // le port ne s'ouvre que s'il y a quelque chose à partager
 	go m.analyser(p)
 	return p, nil
 }
@@ -238,6 +266,7 @@ func (m *Moteur) actionPartage(id, action string) error {
 		return errors.New("action inconnue")
 	}
 	m.sauver()
+	m.reveillerReseau()
 	return nil
 }
 
@@ -260,6 +289,7 @@ func servirAccueil(w http.ResponseWriter, r *http.Request) {
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Cache-Control", "no-store")
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "méthode refusée", http.StatusMethodNotAllowed)
 		return

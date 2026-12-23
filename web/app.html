@@ -92,12 +92,12 @@ dialog form{display:grid;gap:14px;padding:22px;margin:0}.fin{display:flex;justif
 <div id="arret" class="plein" hidden><h1>TennoTransfert est arrêté</h1><p class="doux">Relance l'application pour reprendre. Les réceptions repartiront où elles en étaient.</p></div>
 
 <dialog id="dE"><form method="dialog"><h1 id="eT"></h1><div class="slot"></div>
-<label class="c">Le lien reste valable<select id="exp"><option value="0">Jusqu'à ce que je l'arrête</option><option value="24">24 heures</option><option value="168">7 jours</option><option value="720">30 jours</option></select></label>
+<label class="c">Le lien reste valable<select id="exp"><option value="0">Jusqu'à ce que je l'arrête</option><option value="24">24 heures</option><option value="168" selected>7 jours</option><option value="720">30 jours</option></select></label>
 <p class="err" role="alert"></p><div class="fin"><button class="b" value="non" formnovalidate>Annuler</button><button class="b p" value="oui" id="eO"></button></div></form></dialog>
 <dialog id="dR"><form method="dialog"><h1 id="rNom"></h1><p class="doux" id="rInfo"></p><div class="slot"></div>
 <p class="err" role="alert"></p><div class="fin"><button class="b" value="non" formnovalidate>Annuler</button><button class="b p" value="oui">Recevoir ici</button></div></form></dialog>
 <dialog id="dC"><form method="dialog"><h1>Dossier de réception</h1><div class="slot"></div><p class="err" role="alert"></p><div class="fin"><button class="b" value="non" formnovalidate>Annuler</button><button class="b p" value="oui">Choisir ce dossier</button></div></form></dialog>
-<dialog id="dQ"><form method="dialog"><h1 id="qT"></h1><p id="qP" class="doux"></p><label class="c" id="qL">Nouveau mot de passe<input type="password" id="qM" autocomplete="new-password" minlength="10"></label><p class="err" role="alert"></p><div class="fin"><button class="b" value="non" formnovalidate>Annuler</button><button class="b p" value="oui" id="qO"></button></div></form></dialog>
+<dialog id="dQ"><form method="dialog"><h1 id="qT"></h1><p id="qP" class="doux"></p><label class="c" id="qA0">Mot de passe actuel<input type="password" id="qA" autocomplete="current-password"></label><label class="c" id="qL">Nouveau mot de passe<input type="password" id="qM" autocomplete="new-password" minlength="10"></label><p class="err" role="alert"></p><div class="fin"><button class="b" value="non" formnovalidate>Annuler</button><button class="b p" value="oui" id="qO"></button></div></form></dialog>
 <div id="bulle" role="status" hidden></div>
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -170,7 +170,8 @@ function majE(_,p){
   _.barre.hidden=!mes.length;_.r.style.width=f*100+'%';_.pc.textContent=(f>=1?'100':virg(Math.floor(f*1000)/10,1))+' %';
   poser(_.pause,p.pause?'lire':'pause',p.pause?'Reprendre':'Pause',()=>faire('partage',{ID:p.id,Action:p.pause?'reprise':'pause'}));_.pause.hidden=p.fini;
   if(_.lien.value!=p.lien)_.lien.value=p.lien;_.lb.hidden=_.cop.hidden=!p.lien||p.fini;
-  txt(_.nt,p.erreur||(p.fini?'Ce lien a expiré. Arrête ce partage et recrée-le pour avoir un nouveau lien.':p.ignores?nb(p.ignores,'élément')+' non partagé'+(p.ignores>1?'s':'')+' : raccourcis système ou fichiers illisibles.':''));_.note.hidden=!_.nt.textContent;_.note.className='bande'+(p.erreur?' ko':'');
+  const avis=[p.sensibles?nb(p.sensibles,'élément')+' sensible'+(p.sensibles>1?'s':'')+' dans ce partage (clés, mots de passe, dossier .git) : vérifie que c\'est voulu.':'',!p.elements?.length&&/^([A-Za-z]:\\|\/)$/.test(p.chemin)?'Tu partages un disque entier.':'',p.ignores?nb(p.ignores,'élément')+' non partagé'+(p.ignores>1?'s':'')+' : raccourcis système ou fichiers illisibles.':''].filter(Boolean).join(' ');
+  txt(_.nt,p.erreur||(p.fini?'Ce lien a expiré. Arrête ce partage et recrée-le pour avoir un nouveau lien.':avis));_.note.hidden=!_.nt.textContent;_.note.className='bande'+(p.erreur?' ko':'');
   const o=ouverts.has(p.id);_.det.hidden=!o;_.d.setAttribute('aria-expanded',o);if(!o)return;
   liste(_.vis,p.visiteurs.map(v=>({...v,id:v.ip})),()=>{const _={},n=h('div',{},h('div',{class:'leg nombre'},_.a=h('span'),_.b=h('span',{class:'doux'})),_.c=h('canvas',{role:'img'}));n._=_;return n},(_,v)=>{
     const q=pc(v.fait,p.total);txt(_.a,v.fait>=p.total?v.ip+' a tout reçu':v.ip+' : '+virg(q,1)+' %');
@@ -196,20 +197,22 @@ function majR(_,r){
   txt(_.at,r.etat=='attente'?'En attente : '+r.erreur+'. Nouvel essai automatique toutes les 15 secondes.':r.erreur?maj1(r.erreur)+(/valide$/.test(r.erreur)?'. Demande un nouveau lien, colle-le au-dessus et choisis le même dossier : ça reprendra où ça en était.':'.'):'');_.al.hidden=!_.at.textContent}
 
 function etatLigne(){const n=E.reseau;
-  if(n.erreur)return['ko','Port indisponible'];if(!n.port||n.box=='recherche'||n.box=='')return['att','Connexion en cours'];if(!n.publique&&!E.reglages.adresse)return['ko','Pas d\'accès Internet'];
+  if(n.erreur)return['ko','Port indisponible'];if(n.veille)return['','Port fermé, rien à partager'];if(!n.port||n.box=='recherche'||n.box=='')return['att','Connexion en cours'];if(!n.publique&&!E.reglages.adresse)return['ko','Pas d\'accès Internet'];
   if(cgnat())return['ko','IP partagée par l\'opérateur'];if(n.box=='ouvert')return['ok','Accessible, port '+n.port];return['att','Port à vérifier']}
 const cgnat=()=>{const n=E.reseau;return n.box=='ouvert'&&n.ipBox&&n.publique&&n.ipBox!=n.publique};
 let essaiAcces=null;
 function diag(){const n=E.reseau,R=E.reglages,l=[],port=R.portPublic||n.port;
-  l.push(n.port?['ok','Port '+n.port+(n.box=='ouvert'?' ouvert':' à l\'écoute'),'']:['ko','Aucun port ouvert',n.erreur]);
-  if(!R.upnp)l.push(['att','UPnP désactivé','Redirige le port TCP '+port+' vers '+(n.locale||'cette machine')+', port '+n.port+', dans les réglages de ta box ou de ton pare-feu.']);
+  l.push(n.veille?['ok','Port fermé tant que rien n\'est partagé','']:n.port?['ok','Port '+n.port+(n.box=='ouvert'?' ouvert':' à l\'écoute'),'']:['ko','Aucun port ouvert',n.erreur]);
+  if(n.veille){}else if(!R.upnp)l.push(['att','UPnP désactivé','Redirige le port TCP '+port+' vers '+(n.locale||'cette machine')+', port '+n.port+', dans les réglages de ta box ou de ton pare-feu.']);
   else l.push({ouvert:['ok','UPnP actif',''],refus:['ko','UPnP refusé',maj1(n.boxDetail)+'. Redirige toi-même un port TCP vers '+n.locale+', port '+n.port+'. Chez Free, demande une adresse IPv4 « full stack » si aucun port ne passe.'],absente:['ko','Box introuvable','Active l\'UPnP dans ta box, ou redirige toi-même le port TCP '+port+' vers '+n.locale+'.']}[n.box]||['att','Recherche de la box','']);
   if(cgnat())l.push(['ko','IP partagée','La box annonce '+n.ipBox+', Internet voit '+n.publique+'. Demande une IPv4 dédiée à ton opérateur.']);
   else if(n.publique||!R.adresse)l.push(n.publique?['ok','IP publique : '+n.publique,'']:['ko','IP publique introuvable','Vérifie ta connexion Internet.']);
   if(n.vitesseLan){const g=n.vitesseLan,t=g>=4294?'plus de 4 Gbit/s':g>=1000?virg(g/1000,1).replace(',0','')+' Gbit/s':g+' Mbit/s';l.push([g>1000?'ok':'att','Carte : '+t,g>1000?'':'Ta carte réseau te limite à environ '+Math.round(g*.115)+' Mo/s, même avec une fibre plus rapide.'])}
   if(essaiAcces)l.push([essaiAcces.ok?'ok':'att',essaiAcces.ok?'Accès vérifié':'Accès non confirmé',essaiAcces.ok?'':essaiAcces.message]);
+  const grave=l.some(x=>x[0]=='ko')?'ko':l.some(x=>x[0]=='att')?'att':''; // le certificat informe, il n'alarme pas
+  l.push(R.cert||/^https:/.test(R.adresse)?['ok','Certificat reconnu','']:['att','Certificat auto-signé','L\'application vérifie l\'empreinte du certificat, pas le navigateur : ton pote y passe un avertissement, et quelqu\'un placé sur son réseau pourrait intercepter le lien. Pour une protection complète dans le navigateur, utilise un nom de domaine avec un vrai certificat (plus bas).']);
   const k=JSON.stringify(l);if(diag.k==k)return;diag.k=k;
-  $('#puces').className=l.some(x=>x[0]=='ko')?'ko':l.some(x=>x[0]=='att')?'att':'';
+  $('#puces').className=grave;
   $('#puces').replaceChildren(...l.map(([c,t])=>h('span',{class:'badge '+c},ic(c=='ok'?'ok':c=='ko'?'non':'alerte'),t)));
   $('#aides').replaceChildren(...l.filter(x=>x[2]).map(([c,t,d])=>h('div',{class:'bande'+(c=='ko'?' ko':'')},ic('alerte'),h('span',{},h('b',{},t),h('br'),d))))}
 $('#tester').onclick=async e=>{const b=e.target;b.disabled=true;b.textContent='Test en cours…';try{essaiAcces=await api('tester',{})}catch(x){bulle(maj1(x.message),1)}b.disabled=false;b.textContent='Tester l\'accès';maj()};
@@ -252,14 +255,16 @@ addEventListener('dragover',e=>{if(avecFic(e)){e.preventDefault();e.dataTransfer
 addEventListener('drop',async e=>{if(!avecFic(e))return;e.preventDefault();survol=0;$('#depot').classList.remove('sur');if(!E?.bureau||$('dialog[open]'))return;
   const es=[...e.dataTransfer.items].map(i=>i.webkitGetAsEntry?.()).filter(Boolean);if(!es.length)return;bulle('Recherche des fichiers…');
   const lire=x=>new Promise((o,n)=>x.isDirectory?x.createReader().readEntries(l=>o({Nom:x.name,Dossier:true,Enfants:l.slice(0,40).map(y=>y.name)}),n):x.file(f=>o({Nom:x.name,Taille:f.size,Modifie:f.lastModified}),n));
-  try{await api('deposer',{Depots:await Promise.all(es.map(lire))});await maj();bulle('Partage créé, copie le lien')}catch(x){if(x.auth)return;const m=x.message||'Lecture impossible';bulle(maj1(m),1);if(/choisis-le/.test(m))partager('',!es[0].isDirectory)}});
+  try{await api('deposer',{Depots:await Promise.all(es.map(lire))});await maj();bulle('Partage créé pour 7 jours, copie le lien')}catch(x){if(x.auth)return;const m=x.message||'Lecture impossible';bulle(maj1(m),1);if(/choisis-le/.test(m))partager('',!es[0].isDirectory)}});
 async function recevoir(l){aller('recevoir');$('#lien').value=l;const b=$('#fLien button');b.disabled=true;b.textContent='Vérification…';$('#alLien').hidden=true;let a;try{a=await api('apercu',{Lien:l})}catch(e){if(!e.auth){$('#alLien span').textContent=maj1(e.message)+'.';$('#alLien').hidden=false}}b.disabled=false;b.textContent='Télécharger';if(!a)return;
   $('#rNom').textContent='Recevoir « '+a.nom+' »';$('#rInfo').textContent=nb(a.nb,'fichier')+', '+oct(a.total)+'. Un dossier à ce nom sera créé à l\'endroit choisi.';
-  if(await choisir($('#dR'),E.reglages.reception,c=>api('recevoir',{Lien:l,Dest:c}))){$('#lien').value='';await maj()}}
+  if(await choisir($('#dR'),E.reglages.reception,async c=>{try{return await api('recevoir',{Lien:l,Dest:c})}catch(e){if(!/existe déjà/.test(e.message))throw e;
+    if(!await demander('Ce dossier existe déjà','Un dossier « '+a.nom+' » est déjà là. Les fichiers du même nom seront remplacés par ceux de l\'expéditeur. Continue seulement si tu reprends une réception ou si tu lui fais confiance.','Continuer dans ce dossier'))throw new Error('choisis un autre endroit, ou accepte de continuer dans ce dossier');
+    return api('recevoir',{Lien:l,Dest:c,Fusion:true})}})){$('#lien').value='';await maj()}}
 $('#alLien button').onclick=()=>recevoir($('#lien').value.trim());$('#fLien').onsubmit=e=>{e.preventDefault();const l=$('#lien').value.trim();if(l)recevoir(l);else $('#lien').focus()};
 
-function demander(t,p,o,mdp){const d=$('#dQ'),f=d.querySelector('form');$('#qT').textContent=t;$('#qP').textContent=p;$('#qO').textContent=o;$('#qL').hidden=!mdp;$('#qM').value='';f.onsubmit=null;return new Promise(r=>{d.returnValue='';d.onclose=()=>r(d.returnValue=='oui'?(mdp?$('#qM').value:true):null);d.showModal()})}
-$('#mdp').onclick=async()=>{const v=await demander('Changer le mot de passe','Au moins 10 caractères. Tous les appareils seront déconnectés.','Changer le mot de passe',1);if(v!=null)faire('motdepasse',{MotDePasse:v},'Mot de passe changé')};
+function demander(t,p,o,mdp){const d=$('#dQ'),f=d.querySelector('form');$('#qT').textContent=t;$('#qP').textContent=p;$('#qO').textContent=o;$('#qA0').hidden=$('#qL').hidden=!mdp;$('#qA').value=$('#qM').value='';f.onsubmit=null;return new Promise(r=>{d.returnValue='';d.onclose=()=>r(d.returnValue=='oui'?(mdp?{Ancien:$('#qA').value,MotDePasse:$('#qM').value}:true):null);d.showModal()})}
+$('#mdp').onclick=async()=>{const v=await demander('Changer le mot de passe','Au moins 10 caractères. Tous les appareils seront déconnectés.','Changer le mot de passe',1);if(v)faire('motdepasse',v,'Mot de passe changé')};
 $('#deco').onclick=()=>faire('deconnexion',{});
 $('#quitter').onclick=async()=>{if(await demander('Quitter TennoTransfert ?','Tes liens ne répondront plus tant que TennoTransfert est fermé. Fermer la fenêtre suffit pour le laisser tourner en tâche de fond.','Quitter')){await api('quitter',{}).catch(()=>{});arret=true;fermee();setTimeout(()=>close(),600)}};
 $('#fL').onsubmit=async e=>{e.preventDefault();$('#eL').textContent='';const r=await fetch('/api/connexion',{method:'POST',headers:{'X-Partage':'1'},body:JSON.stringify({MotDePasse:$('#mp').value})});if(r.ok){$('#mp').value='';maj()}else $('#eL').textContent=maj1((await r.json()).erreur)};
@@ -275,6 +280,8 @@ function rendre(){
 let arret=false,rates=0;const fermee=()=>{montrer('arret');document.title='TennoTransfert (arrêté)'};
 async function maj(){let n;try{n=await api('etat')}catch(e){if(e.auth)return;if(++rates>2)fermee();return}
   rates=0;if(arret)return;E=n;document.title='TennoTransfert';montrer('coque');rendre();
-  const o=E.ouvrir;if(o){$$('dialog[open]').forEach(d=>d.close());if(o.lien)recevoir(o.lien);else if(o.nom){aller('envoyer');faire('partager',{Chemin:o.chemin,Elements:[o.nom]},'Partage créé, copie le lien')}else if(o.chemin)partager(o.chemin)}}
+  const o=E.ouvrir;if(o){$$('dialog[open]').forEach(d=>d.close());if(o.lien){aller('recevoir');$('#lien').value=o.lien;let hote='';try{hote=new URL(o.lien).host}catch{}
+    demander('Ouvrir ce lien de partage ?','Il vient d\'être ouvert depuis une page web ou une autre application, et pointe vers '+(hote||'une adresse illisible')+'. Continue seulement si tu attendais ce partage.','Vérifier le lien').then(ok=>ok&&recevoir(o.lien))}
+    else if(o.nom){aller('envoyer');faire('partager',{Chemin:o.chemin,Elements:[o.nom],Heures:168},'Partage créé pour 7 jours, copie le lien')}else if(o.chemin)partager(o.chemin)}}
 aller('envoyer');(async()=>{for(;;){if(!arret&&$('#login').hidden)await maj();await new Promise(r=>setTimeout(r,1000))}})();
 </script></body></html>
