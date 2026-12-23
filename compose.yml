@@ -1,0 +1,17 @@
+services:
+  partage:
+    build: .
+    # Une fois l'image poussée sur GitHub, remplace « build: . » par :
+    # image: ghcr.io/TON-COMPTE/partage:latest
+    restart: unless-stopped
+    environment:
+      PARTAGE_MOT_DE_PASSE: ${PARTAGE_MOT_DE_PASSE:?crée un fichier .env avec PARTAGE_MOT_DE_PASSE=...}
+      PARTAGE_ADRESSE: ${PARTAGE_ADRESSE:-}      # IP ou domaine du serveur ; vide = détecté
+    ports:
+      - "8443:8443"               # liens envoyés à tes potes
+      - "127.0.0.1:8444:8444"     # administration, voir le README pour y accéder
+    volumes:
+      - ./fichiers:/data          # les dossiers à partager et ceux reçus
+      - config:/config            # réglages, clés et liens
+volumes:
+  config:

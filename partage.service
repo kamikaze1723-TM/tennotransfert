@@ -1,0 +1,20 @@
+# Sans Docker : copie « partage » dans /usr/local/bin, ce fichier dans /etc/systemd/system, puis
+#   useradd -r partage && mkdir -p /srv/partage && chown partage /srv/partage
+#   systemctl enable --now partage && journalctl -u partage     (affiche le mot de passe)
+[Unit]
+Description=Partage
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=partage
+Environment=PARTAGE_RACINE=/srv/partage PARTAGE_DONNEES=/var/lib/partage PARTAGE_ADMIN=127.0.0.1:8444
+StateDirectory=partage
+ExecStart=/usr/local/bin/partage serveur
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/srv/partage
+
+[Install]
+WantedBy=multi-user.target

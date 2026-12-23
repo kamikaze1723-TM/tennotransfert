@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dossier partagé</title>
+<style>
+:root{--fond:#171d38;--leve:#232d57;--trait:#36417a;--texte:#eef1fc;--doux:#aeb8dc;--action:#93b1ff;--recu:#79e2bd;--vol:#ffc65c;--alerte:#ff9d8f;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--fond);color:var(--texte);font:16px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+main{max-width:720px;margin:0 auto;padding:max(32px,12vh) 20px 48px}
+h1{font-family:Bahnschrift,"DIN Alternate","Segoe UI Semibold",system-ui,sans-serif;font-weight:600;font-size:34px;line-height:1.15;margin:0 0 6px;overflow-wrap:anywhere}p{margin:0 0 16px;max-width:62ch}.doux{color:var(--doux)}
+button,a.b{display:inline-block;font-family:inherit;font-weight:600;font-size:15px;line-height:1.2;padding:12px 18px;border-radius:6px;border:1px solid var(--action);background:var(--action);color:#0f1429;cursor:pointer;text-decoration:none}
+button.s,a.s{background:var(--leve);border-color:var(--trait);color:var(--texte)}button:disabled{opacity:.5;cursor:default}:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.r{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0}canvas{display:block;width:100%;height:72px;margin:24px 0 10px}
+#info{display:flex;justify-content:space-between;gap:4px 16px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+details{border-top:1px solid var(--trait);padding-top:18px;margin-top:28px}summary{cursor:pointer}details>*:not(summary){margin-top:12px}
+#err{color:var(--alerte);overflow-wrap:anywhere;white-space:pre-line}[hidden]{display:none!important}
+</style></head><body><main>
+<section id="intro" hidden><h1>On t'a partagé un dossier</h1>
+<p class="doux">Il arrive directement de l'ordinateur de l'expéditeur, sans zip.</p>
+<p>Au clic, ton navigateur va dire que la connexion n'est pas privée. C'est attendu : le serveur est un PC perso, son certificat n'est pas signé par une autorité. Clique sur <b>Paramètres avancés</b>, puis <b>Continuer vers le site</b>.</p>
+<a class="b" id="go">Continuer</a></section>
+<section id="app" hidden><h1 id="nom">Chargement…</h1><p class="doux" id="desc"></p>
+<div id="nav"><p id="aide">Crée ou choisis un dossier normal (par exemple un nouveau dossier dans Téléchargements). Le navigateur refuse le Bureau ou Téléchargements eux-mêmes.</p>
+<div class="r"><button id="dl">Choisir où l'enregistrer</button></div></div>
+<p id="non" hidden>Ce navigateur ne sait pas enregistrer un dossier complet. Ouvre ce lien dans <b>Chrome ou Edge sur PC</b>, ou utilise l'application ci-dessous.</p>
+<div id="prog" hidden><canvas id="bar" role="img" aria-label="Progression"></canvas><div id="info"><span id="a"></span><span id="b" class="doux"></span></div></div>
+<p id="etat" role="status"></p><p id="err" role="alert"></p>
+<details id="alt" hidden><summary>Gros dossier, ou connexion très rapide ? Utilise l'application Windows</summary>
+<p>Elle reprend un gros fichier là où il s'est arrêté, même après un redémarrage, et continue en tâche de fond. Lance-la, puis colle le lien dans « Recevoir ». Windows peut afficher un avertissement, car elle n'est pas signée.</p>
+<div class="r"><a class="b s" id="exe">Télécharger l'application</a><a class="b s" id="app2">Ouvrir dans l'application</a><button class="s" id="cp">Copier le lien</button></div></details>
+</section></main>
+<script>
+const $=i=>document.getElementById(i),jeton=location.hash.slice(1).split('.')[0],base='/'+encodeURIComponent(jeton)+'/';
+const BLOC=32*2**20,CONN=6,TAMPON=4*2**20,pause=ms=>new Promise(r=>setTimeout(r,ms));
+const oct=n=>{for(const u of['o','Ko','Mo','Go']){if(n<1000)return(u=='o'?Math.round(n):n.toFixed(1).replace('.',','))+' '+u;n/=1000}return n.toFixed(2).replace('.',',')+' To'};
+const dur=s=>s>359999?'--':s>=3600?Math.floor(s/3600)+' h '+Math.floor(s%3600/60)+' min':s>=60?Math.floor(s/60)+' min '+Math.floor(s%60)+' s':Math.ceil(s)+' s';
+let L,dest,cases,encours=false,fait=0,recus=0;
+addEventListener('beforeunload',e=>{if(encours)e.preventDefault()});
+addEventListener('hashchange',()=>location.reload());
+
+// Carte du dossier : 60 x 4 cases, chacune une part égale du dossier.
+const css=getComputedStyle(document.documentElement),coul=n=>css.getPropertyValue('--'+n).trim();
+const part=()=>Math.max(1,Math.ceil(L.total/240));
+function noter(debut,n){const t=part(),s=Math.sign(n);n=Math.abs(n);while(n>0){const i=Math.floor(debut/t);if(i>239)return;const k=Math.min(n,(i+1)*t-debut);cases[i]+=s*k;debut+=k;n-=k}}
+const annoncer=()=>{const t=part();let c='';for(let i=0;i<240;i++){const m=Math.min(t,L.total-i*t),n=cases[i];c+=m<=0?'-':n>=m?9:n<=0?0:1+Math.floor(n*8/m)}fetch(base+'avancement?fait='+fait+'&carte='+c).catch(()=>{})};
+function dessiner(){const cv=$('bar'),r=devicePixelRatio||1,W=cv.clientWidth,H=72,g=2,w=(W-g*59)/60,k=(H-g*3)/4,x=cv.getContext('2d');cv.width=W*r;cv.height=H*r;x.scale(r,r);const t=part();
+  for(let i=0;i<240;i++){const m=Math.min(t,L.total-i*t);if(m<=0)break;const f=Math.min(1,cases[i]/m),X=Math.round(i%60*(w+g)*r)/r,Y=(i/60|0)*(k+g);x.fillStyle=coul(f==1?'recu':'leve');x.fillRect(X,Y,w,k);if(f>0&&f<1){x.fillStyle=coul('vol');x.fillRect(X,Y+k-Math.max(2,k*f),w,Math.max(2,k*f))}}
+  cv.setAttribute('aria-label',Math.floor(L.total?fait/L.total*100:100)+' % reçu')}
+
+async function init(){
+  if(!isSecureContext){$('intro').hidden=false;$('go').href='https://'+location.host+'/'+location.hash;return}
+  $('app').hidden=false;
+  try{const r=await fetch(base+'liste');if(r.status==503){$('nom').textContent='Partage en pause';$('desc').textContent='L\'expéditeur a mis ce partage en pause. Recharge la page plus tard.';$('nav').hidden=true;return}if(!r.ok)throw 0;L=await r.json()}
+  catch{$('nom').textContent='Lien indisponible';$('desc').textContent='Le partage est terminé, ou le lien est incomplet. Demande-en un nouveau.';$('nav').hidden=true;return}
+  document.title=$('nom').textContent=L.nom;
+  $('desc').textContent=L.fichiers.length.toLocaleString('fr')+' fichiers, '+oct(L.total);
+  if(L.exe&&/Windows/.test(navigator.userAgent)){$('alt').hidden=false;$('exe').href=base+'partage.exe';$('app2').href='partage://'+location.host+'/'+location.hash}
+  if(!window.showDirectoryPicker){$('nav').hidden=true;$('non').hidden=false;if(navigator.brave)$('non').innerHTML='Brave bloque l\'enregistrement d\'un dossier complet. Ouvre ce lien dans <b>Chrome ou Edge</b>, ou utilise l\'application ci-dessous. Tu peux aussi activer <b>brave://flags/#file-system-access-api</b> puis relancer Brave.';$('alt').open=true}
+}
+$('cp').onclick=async()=>{try{await navigator.clipboard.writeText('https://'+location.host+'/'+location.hash);$('cp').textContent='Lien copié'}catch{$('err').textContent="Copie le lien depuis la barre d'adresse."}};
+$('dl').onclick=async()=>{
+  if(encours)return;
+  if(!dest){try{dest=await showDirectoryPicker({mode:'readwrite',id:'partage'})}catch(e){if(e.name!='AbortError')$('err').textContent=e.message;return}}
+  await telecharger();
+};
+
+async function telecharger(){
+  encours=true;fait=recus=0;cases=new Float64Array(240);let pos=0;for(const f of L.fichiers){f.d=pos;pos+=f.s}$('dl').disabled=true;$('prog').hidden=false;$('err').textContent='';$('etat').textContent='Garde cet onglet ouvert.';
+  let verrou;try{verrou=await navigator.wakeLock.request('screen')}catch{}
+  const echecs=[],dossiers=new Map();
+  // Un fichier illisible ou refusé ne doit pas arrêter les autres.
+  const dossier=p=>{ // renvoie une promesse de dossier, créé une seule fois
+    if(!dossiers.has(p)){const i=p.lastIndexOf('/');dossiers.set(p,dossier(i<0?'':p.slice(0,i)).then(d=>d.getDirectoryHandle(p.slice(i+1),{create:true})))}
+    return dossiers.get(p)};
+  let avant=0,v=0;
+  const aff=()=>{v=v*.7+(recus-avant)*.3;avant=recus;const f=L.total?fait/L.total:1;dessiner();
+    $('a').textContent=(Math.floor(f*1000)/10).toFixed(1).replace('.',',')+' %, '+oct(fait);$('b').textContent=v>1&&f<1?oct(v)+'/s, reste '+dur((L.total-fait)/v):'';
+    // Chrome recopie et analyse les gros fichiers à la fin : ça peut durer.
+    $('etat').textContent=f>=1&&L.total?'Tout est arrivé. Le navigateur termine l\'écriture des gros fichiers, ça peut prendre plusieurs minutes. Ne ferme pas cet onglet.':'Garde cet onglet ouvert.'};
+  const tic=setInterval(aff,1000),tac=setInterval(annoncer,3000);
+  try{
+    dossiers.set('',dest.getDirectoryHandle(L.nom,{create:true}));await dossiers.get('');
+    for(const d of L.dossiers)try{await dossier(d)}catch(e){echecs.push(d+' : '+e.message)}
+    const taches=function*(){for(let i=0;i<L.fichiers.length;i++){const e={...L.fichiers[i],id:i,reste:Math.max(1,Math.ceil(L.fichiers[i].s/BLOC))};
+      for(let n=0,k=e.reste;n<k;n++){if(e.saute)break;yield[e,n]}}}();
+    await Promise.all(Array.from({length:CONN},async()=>{for(const[e,n]of{[Symbol.iterator]:()=>({next:()=>taches.next()})})await traiter(e,n)}));
+  }catch(e){echecs.push(e.message)}
+  clearInterval(tic);clearInterval(tac);annoncer();aff();$('b').textContent='';verrou?.release();encours=false;$('dl').disabled=false;
+  if(echecs.length){$('etat').textContent='';$('err').textContent=echecs.length+' élément(s) en échec :\n'+echecs.slice(0,15).join('\n');$('dl').textContent='Réessayer ce qui manque'}
+  else{$('etat').textContent='Terminé, tout est dans « '+L.nom+' ».';$('dl').textContent='Vérifier à nouveau'}
+
+  async function ouvrir(e){
+    const i=e.p.lastIndexOf('/'),d=await dossier(i<0?'':e.p.slice(0,i)),nom=e.p.slice(i+1);
+    // Chrome n'écrit le vrai fichier qu'à la fin : bonne taille et plus récent que l'original = déjà complet.
+    const h=await d.getFileHandle(nom,{create:true}),f=await h.getFile();
+    if(f.size==e.s&&(!e.s||f.lastModified>=e.m)){e.saute=true;fait+=e.s;noter(e.d,e.s);return}
+    e.w=await h.createWritable();
+  }
+  async function traiter(e,n){
+    try{
+      await(e.pret??=ouvrir(e));
+      if(e.saute)return;
+      if(!e.err)await bloc(e,n*BLOC,Math.min(BLOC,e.s-n*BLOC));
+    }catch(x){if(!e.err){e.err=x;echecs.push(e.p+' : '+x.message)}}
+    if(--e.reste==0&&e.w){
+      if(e.err)try{await e.w.abort()}catch{}
+      else try{await e.w.close()}catch(x){echecs.push(e.p+' : '+x.message)}
+    }
+  }
+}
+async function bloc(e,debut,long){
+  let ok=0;const buf=new Uint8Array(Math.min(TAMPON,long));
+  for(let essai=0;;){
+    const depart=ok,ac=new AbortController();let plein=0,garde=setTimeout(()=>ac.abort(),60000);
+    const vider=async()=>{if(!plein)return;const n=plein;
+      try{await e.w.write({type:'write',position:debut+ok,data:buf.subarray(0,n)})}catch(x){x.fatal=true;throw x}
+      plein=0;ok+=n};
+    try{
+      const r=await fetch(base+'b/'+e.i,{headers:{Range:`bytes=${debut+ok}-${debut+long-1}`},signal:ac.signal,cache:'no-store'});
+      if(r.status!=206){const x=new Error((await r.text()).trim()||'refusé ('+r.status+')');x.fatal=true;throw x}
+      const lec=r.body.getReader();
+      for(;;){const{done,value}=await lec.read();if(done)break;
+        clearTimeout(garde);garde=setTimeout(()=>ac.abort(),60000);
+        for(let o=0;o<value.length;){const k=Math.min(buf.length-plein,value.length-o);buf.set(value.subarray(o,o+k),plein);plein+=k;o+=k;fait+=k;recus+=k;noter(e.d+debut+ok+plein-k,k);if(plein==buf.length)await vider()}}
+      await vider();if(ok==long)return;throw new Error('connexion coupée');
+    }catch(x){
+      fait-=plein;noter(e.d+debut+ok,-plein);
+      if(ok>depart)essai=0;
+      if(x.fatal||++essai>=8){fait-=ok;noter(e.d+debut,-ok);throw x}
+      await pause(Math.min(30000,500*2**essai));
+    }finally{clearTimeout(garde);ac.abort()} // libère la connexion si on abandonne en route
+  }
+}
+init();
+</script></body></html>

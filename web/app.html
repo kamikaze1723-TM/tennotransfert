@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Partage</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23232d57'/%3E%3Cg fill='%2379e2bd'%3E%3Cpath d='M6 6h8v8H6zM6 18h8v8H6zM18 18h8v8h-8z'/%3E%3C/g%3E%3Cpath fill='%23ffc65c' d='M18 6h8v8h-8z'/%3E%3C/svg%3E">
+<style>
+:root{--fond:#171d38;--rail:#10152b;--creux:#0f1429;--leve:#232d57;--trait:#36417a;--texte:#eef1fc;--doux:#aeb8dc;--action:#93b1ff;--recu:#79e2bd;--vol:#ffc65c;--alerte:#ff9d8f;color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{height:100%}body{margin:0;background:var(--fond);color:var(--texte);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+h1,h2,h3,nav button,.gros{font-family:Bahnschrift,"DIN Alternate","Segoe UI Semibold",system-ui,sans-serif;font-weight:600;line-height:1.2}
+h1{font-size:28px;margin:0}h2{font-size:20px;margin:0}h3{font-size:17px;margin:0}p{margin:0}
+.doux{color:var(--doux)}.petit{font-size:13px}.nombre{font-variant-numeric:tabular-nums}
+#coque{display:grid;grid-template-columns:208px 1fr;height:100%}
+nav{background:var(--rail);display:flex;flex-direction:column;padding:20px 12px 16px;gap:4px}
+nav button{display:flex;justify-content:space-between;align-items:center;background:none;border:0;border-left:3px solid transparent;color:var(--doux);font-size:17px;text-align:left;padding:10px 12px;cursor:pointer;border-radius:0 6px 6px 0}
+nav button:hover{color:var(--texte)}nav button[aria-current]{color:var(--texte);background:var(--leve);border-left-color:var(--recu)}
+nav button span{font-size:13px;color:var(--vol)}
+#bas{margin-top:auto;padding:0 12px;display:grid;gap:12px}#bas dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 10px}#bas dt{color:var(--doux);font-size:13px}#bas dd{margin:0;text-align:right;font-size:13px}
+nav #ligne span{color:var(--doux)}#ligne{display:flex;justify-content:flex-start!important;font-weight:400;line-height:1.4;gap:8px;align-items:baseline;font-size:13px;color:var(--doux);background:none;border:0;padding:0;font-family:inherit;text-align:left;cursor:pointer}
+.pt{flex:none;width:9px;height:9px;background:var(--doux)}.pt.ok{background:var(--recu)}.pt.att{background:var(--vol)}.pt.ko{background:var(--alerte)}
+main{overflow:auto;padding:28px 32px 48px}main>section{max-width:860px}
+.tete{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+.b{font:600 14px/1.2 inherit;font-family:inherit;padding:9px 14px;border-radius:6px;border:1px solid var(--trait);background:var(--leve);color:var(--texte);cursor:pointer;white-space:nowrap}
+.b:hover{border-color:var(--action)}.b.p{background:var(--action);border-color:var(--action);color:#0f1429}.b.p:hover{background:#b0c6ff}.b.d{color:var(--alerte);background:none}.b.l{background:none;border-color:transparent;color:var(--action);padding-inline:8px}.b:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+input,select{font:inherit;color:var(--texte);background:var(--creux);border:1px solid var(--trait);border-radius:6px;padding:9px 11px;min-width:0}input::placeholder{color:#8c97c2}input[type=checkbox]{width:18px;height:18px;accent-color:var(--recu);margin:2px 0 0;flex:none}
+.item{border-top:1px solid var(--trait);padding:20px 0 24px;display:grid;gap:12px}
+.item .t{display:flex;justify-content:space-between;gap:12px 16px;align-items:flex-start;flex-wrap:wrap}.item h2{overflow-wrap:anywhere}.act{display:flex;gap:6px;flex-wrap:wrap}
+.chemin{overflow-wrap:anywhere}
+.champ{display:flex;gap:8px}.champ input{flex:1}
+canvas{display:block;width:100%;height:58px}
+.leg{display:flex;justify-content:space-between;gap:4px 16px;flex-wrap:wrap}.gros{font-size:22px}
+.vis{display:grid;gap:8px}.note{color:var(--vol)}.err{color:var(--alerte);overflow-wrap:anywhere}
+.vide{border-top:1px solid var(--trait);padding:32px 0;max-width:56ch;display:grid;gap:8px}
+.diag{display:grid;gap:14px;margin:0 0 28px;padding:0;list-style:none}.diag li{display:grid;grid-template-columns:9px 1fr;gap:12px}.diag .pt{margin-top:7px}
+fieldset{border:0;border-top:1px solid var(--trait);margin:0;padding:20px 0 24px;display:grid;gap:16px}legend{float:left;width:100%;padding:0;margin:0}
+.gr{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px 20px;align-items:start}.gr label,label.c{display:grid;gap:5px}label.ch{display:flex;gap:10px;align-items:flex-start}label small,.aide{color:var(--doux);font-size:13px}
+#enr{position:sticky;bottom:-48px;background:var(--fond);padding:14px 0;display:flex;gap:12px;align-items:center;border-top:1px solid var(--trait)}
+dialog{border:1px solid var(--trait);border-radius:10px;background:var(--fond);color:var(--texte);padding:0;width:min(680px,calc(100vw - 32px));max-height:calc(100vh - 32px)}dialog::backdrop{background:#080b18cc}
+dialog form{display:grid;gap:16px;padding:24px;margin:0}.fin{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.expl{display:grid;grid-template-columns:170px 1fr;border:1px solid var(--trait);border-radius:6px;height:290px;background:var(--creux)}.expl>div{overflow:auto;padding:6px}.expl>div:first-child{border-right:1px solid var(--trait)}
+.expl button{display:block;width:100%;text-align:left;font:inherit;color:var(--texte);background:none;border:0;border-radius:4px;padding:6px 9px;cursor:pointer;overflow-wrap:anywhere}.expl button:hover{background:var(--leve)}
+#bulle{position:fixed;right:24px;bottom:24px;max-width:380px;background:var(--texte);color:#0f1429;padding:12px 16px;border-radius:6px;z-index:9;overflow-wrap:anywhere}#bulle.e{background:var(--alerte)}
+.plein{display:grid;place-content:center;height:100%;gap:14px;padding:24px;width:min(380px,100%);margin:auto}
+@media(max-width:700px){#coque{grid-template-columns:1fr;grid-template-rows:auto 1fr}nav{flex-direction:row;padding:8px;overflow:auto}nav button{border-left:0;border-radius:6px;gap:8px}#bas{display:none}main{padding:20px 16px 40px}.expl{grid-template-columns:120px 1fr}}
+</style></head><body>
+<div id="coque" hidden>
+<nav aria-label="Sections"><button data-v="envoyer">Envoyer <span id="nE"></span></button><button data-v="recevoir">Recevoir <span id="nR"></span></button><button data-v="connexion">Connexion</button>
+<div id="bas"><dl class="nombre"><dt>Envoi</dt><dd id="vE"></dd><dt>Réception</dt><dd id="vR"></dd></dl><button id="ligne"><span class="pt"></span><span></span></button></div></nav>
+<main>
+<section id="envoyer"><div class="tete"><h1>Envoyer</h1><button class="b p" id="partager">Partager un dossier</button></div><div id="lE"></div>
+<div class="vide" id="videE"><h2>Aucun dossier partagé</h2><p class="doux">Choisis un dossier, puis envoie le lien à ton pote. Il télécharge directement depuis ton PC, sans zip.</p></div></section>
+<section id="recevoir" hidden><div class="tete"><h1>Recevoir</h1></div>
+<form id="fLien" class="champ" style="margin-bottom:24px"><input id="lien" aria-label="Lien reçu" placeholder="Colle ici le lien reçu" autocomplete="off" spellcheck="false"><button class="b p">Récupérer</button></form><div id="lR"></div>
+<div class="vide" id="videR"><h2>Rien à recevoir</h2><p class="doux">Colle un lien au-dessus. Si la connexion coupe, la réception reprend toute seule là où elle en était.</p></div></section>
+<section id="connexion" hidden><div class="tete"><h1>Connexion</h1><button class="b" id="tester">Tester l'accès</button></div><ul class="diag" id="diag"></ul>
+<form id="reg">
+<fieldset><legend><h2>Accès depuis Internet</h2></legend><div class="gr">
+<label>Port sur ce PC<input name="port" type="number" min="1" max="65535" required></label>
+<label>Port public<input name="portPublic" type="number" min="0" max="65535" placeholder="Le même"><small>À remplir si tu as redirigé un autre port sur ta box.</small></label>
+<label>Adresse dans les liens<input name="adresse" placeholder="IP publique détectée" spellcheck="false"><small>Une IP, un nom de domaine, ou une adresse https:// complète.</small></label></div>
+<label class="ch"><input type="checkbox" name="upnp"><span>Ouvrir le port automatiquement sur la box<br><small>Utilise l'UPnP. Le port est refermé quand tu quittes Partage.</small></span></label>
+<label class="ch"><input type="checkbox" name="portAuto"><span>Prendre un autre port si celui-ci est refusé</span></label>
+<details><summary class="doux">Certificat pour un nom de domaine</summary><div class="gr" style="margin-top:12px"><label>Certificat (PEM)<input name="cert" spellcheck="false"></label><label>Clé privée (PEM)<input name="cle" spellcheck="false"></label></div><p class="aide" style="margin-top:8px">Avec un vrai certificat, ton pote ne voit plus d'avertissement dans son navigateur.</p></details></fieldset>
+<fieldset><legend><h2>Vitesse</h2></legend><div class="gr">
+<label>Limite d'envoi (Mbit/s)<input name="debitEnvoi" type="number" min="0" placeholder="Illimitée"></label>
+<label>Limite de réception (Mbit/s)<input name="debitRecep" type="number" min="0" placeholder="Illimitée"></label>
+<label>Connexions en parallèle<input name="connexions" type="number" min="1" max="32" required><small>8 convient presque toujours. Monte à 16 si l'autre PC est loin.</small></label></div></fieldset>
+<fieldset><legend><h2>Application</h2></legend>
+<label class="c">Dossier de réception<span class="champ"><input name="reception" spellcheck="false"><button type="button" class="b" id="chR">Parcourir</button></span></label>
+<label class="ch bureau"><input type="checkbox" name="demarrage"><span>Lancer Partage au démarrage de Windows<br><small>Sans fenêtre, juste l'icône près de l'horloge.</small></span></label>
+<label class="ch bureau"><input type="checkbox" name="antiVeille"><span>Empêcher la mise en veille pendant un transfert</span></label>
+<label class="ch bureau"><input type="checkbox" name="notifications"><span>Me prévenir quand un transfert se termine</span></label>
+<label class="ch bureau"><input type="checkbox" name="liensApp"><span>Ouvrir les liens de partage dans l'application</span></label>
+<div class="serveur"><button type="button" class="b" id="mdp">Changer le mot de passe</button> <button type="button" class="b" id="deco">Se déconnecter</button></div></fieldset>
+<div id="enr"><button class="b p">Enregistrer</button><span class="doux petit" id="modif"></span></div></form>
+<p class="doux petit" style="margin-top:20px"><span id="ver"></span> <button class="b l bureau" id="quitter">Quitter et arrêter les transferts</button></p></section>
+</main></div>
+
+<div id="login" class="plein" hidden><h1>Partage</h1><form id="fL" style="display:grid;gap:12px"><label class="c">Mot de passe d'administration<input type="password" id="mp" autocomplete="current-password" required></label><button class="b p">Se connecter</button><p class="err" id="eL" role="alert"></p></form></div>
+<div id="arret" class="plein" hidden><h1>Partage est arrêté</h1><p class="doux" id="arretT">Relance l'application pour reprendre. Les réceptions repartiront où elles en étaient.</p></div>
+
+<dialog id="dE"><form method="dialog"><h2>Partager un dossier</h2><div class="slot"></div>
+<label class="c">Le lien reste valable<select id="exp"><option value="0">Jusqu'à ce que je l'arrête</option><option value="24">24 heures</option><option value="168">7 jours</option><option value="720">30 jours</option></select></label>
+<p class="err" role="alert"></p><div class="fin"><button class="b" value="non" formnovalidate>Annuler</button><button class="b p" value="oui">Partager ce dossier</button></div></form></dialog>
+<dialog id="dR"><form method="dialog"><h2 id="rNom"></h2><p class="doux" id="rInfo"></p><div class="slot"></div>
+<p class="err" role="alert"></p><div class="fin"><button class="b" value="non" formnovalidate>Annuler</button><button class="b p" value="oui">Recevoir ici</button></div></form></dialog>
+<dialog id="dC"><form method="dialog"><h2>Dossier de réception</h2><div class="slot"></div><p class="err" role="alert"></p><div class="fin"><button class="b" value="non" formnovalidate>Annuler</button><button class="b p" value="oui">Choisir ce dossier</button></div></form></dialog>
+<dialog id="dQ"><form method="dialog"><h2 id="qT"></h2><p id="qP" class="doux"></p><label class="c" id="qL">Nouveau mot de passe<input type="password" id="qM" autocomplete="new-password" minlength="10"></label><p class="err" role="alert"></p><div class="fin"><button class="b" value="non" formnovalidate>Annuler</button><button class="b p" value="oui" id="qO"></button></div></form></dialog>
+<div id="bulle" role="status" hidden></div>
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const virg=(n,d)=>n.toFixed(d).replace('.',',');
+const oct=n=>{n=Math.max(0,n);for(const u of['o','Ko','Mo','Go']){if(n<1000)return(u=='o'?Math.round(n):virg(n,n<10?1:n<100?1:0))+' '+u;n/=1000}return virg(n,2)+' To'};
+const deb=n=>n?oct(n)+'/s':'0 Mo/s';
+const dur=s=>!isFinite(s)||s>359999?'':s>=3600?Math.floor(s/3600)+' h '+Math.floor(s%3600/60)+' min':s>=60?Math.ceil(s/60)+' min':Math.ceil(s)+' s';
+const pc=(a,b)=>b?Math.floor(a/b*1000)/10:100;
+const nb=(n,m)=>n.toLocaleString('fr')+' '+m+(n>1?'s':'');
+function h(t,p={},...e){const n=document.createElement(t);for(const k in p)k=='class'?n.className=p[k]:k.startsWith('on')?n[k]=p[k]:n.setAttribute(k,p[k]);n.append(...e.filter(x=>x!=null));return n}
+let tb;const bulle=(t,e)=>{const b=$('#bulle');b.textContent=t;b.className=e?'e':'';b.hidden=false;clearTimeout(tb);tb=setTimeout(()=>b.hidden=true,e?9000:3500)};
+
+async function api(route,corps){
+  const r=await fetch('/api/'+route,{method:corps?'POST':'GET',headers:{'X-Partage':'1',...(corps?{'Content-Type':'application/json'}:{})},body:corps?JSON.stringify(corps):undefined});
+  if(r.status==401){montrer('login');throw Object.assign(new Error('connecte-toi'),{auth:1})}
+  const j=await r.json().catch(()=>({erreur:'réponse illisible ('+r.status+')'}));if(!r.ok)throw new Error(j.erreur||'erreur '+r.status);return j}
+const faire=async(route,corps,ok)=>{try{await api(route,corps);if(ok)bulle(ok);await maj()}catch(e){if(!e.auth)bulle(maj1(e.message),1)}};
+const maj1=s=>s.charAt(0).toUpperCase()+s.slice(1);
+const montrer=id=>['coque','login','arret'].forEach(x=>$('#'+x).hidden=x!=id);
+
+// Carte du dossier : 60 x 4 cases, chacune une part égale du dossier.
+const css=getComputedStyle(document.documentElement),coul=n=>css.getPropertyValue('--'+n).trim();
+function carte(cv,s,quoi){
+  const r=devicePixelRatio||1,L=cv.clientWidth,H=58;if(!L)return;const cle=s+L+r;if(cv._c==cle)return;cv._c=cle;
+  cv.width=L*r;cv.height=H*r;const x=cv.getContext('2d');x.scale(r,r);const col=60,g=2,w=(L-g*(col-1))/col,k=(H-g*3)/4,creux=coul('leve'),recu=coul('recu'),vol=coul('vol');
+  for(let i=0;i<240;i++){const c=s[i]||'0';if(c=='-')continue;const X=Math.round(i%col*(w+g)*r)/r,Y=(i/col|0)*(k+g);
+    x.fillStyle=c=='9'?recu:creux;x.fillRect(X,Y,w,k);if(c!='0'&&c!='9'){x.fillStyle=vol;const f=k*c/9;x.fillRect(X,Y+k-f,w,f)}}
+  cv.setAttribute('aria-label',quoi)}
+const legende=t=>'1 case = '+oct(Math.max(1,Math.ceil(t/240)));
+addEventListener('resize',()=>E&&rendre());
+
+let E,vue='envoyer';
+const aller=v=>{vue=v;['envoyer','recevoir','connexion'].forEach(x=>$('#'+x).hidden=x!=v);$$('nav button[data-v]').forEach(b=>b.dataset.v==v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));if(E)rendre()};
+$$('nav button[data-v]').forEach(b=>b.onclick=()=>aller(b.dataset.v));$('#ligne').onclick=()=>aller('connexion');
+
+// Liste tenue à jour sans recréer les éléments (garde le focus et la sélection).
+function liste(hote,items,creer,mettre){
+  const vus=new Set;items.forEach((it,i)=>{let n=hote._n?.get(it.id);if(!n){n=creer(it);(hote._n??=new Map).set(it.id,n)}vus.add(it.id);if(hote.children[i]!=n)hote.insertBefore(n,hote.children[i]||null);mettre(n._,it)});
+  hote._n?.forEach((n,id)=>{if(!vus.has(id)){n.remove();hote._n.delete(id)}})}
+const txt=(n,t)=>{if(n.textContent!=t)n.textContent=t;n.hidden=!t};
+
+async function copier(t,b){try{await navigator.clipboard.writeText(t)}catch{const i=b.parentNode.querySelector('input');i.select();document.execCommand('copy')}const a=b.textContent;b.textContent='Lien copié';setTimeout(()=>b.textContent=a,1800)}
+function creerE(p){
+  const _={},A=a=>()=>faire('partage',{ID:p.id,Action:a});
+  const n=h('article',{class:'item'},
+    h('div',{class:'t'},h('div',{},_.nom=h('h2'),_.info=h('p',{class:'doux petit nombre'}),_.ch=h('p',{class:'doux petit chemin'})),
+      h('div',{class:'act'},_.pause=h('button',{class:'b'}),_.act=h('button',{class:'b',onclick:()=>faire('partage',{ID:p.id,Action:'actualiser'},'Dossier relu'),title:'À faire si tu as ajouté ou modifié des fichiers'},'Actualiser'),
+        E.bureau?h('button',{class:'b',onclick:()=>faire('ouvrir',{ID:p.id})},'Ouvrir'):null,
+        h('button',{class:'b d',onclick:()=>demander('Arrêter ce partage ?','Le lien ne marchera plus et les envois en cours seront coupés. Tes fichiers ne sont pas touchés.','Arrêter le partage').then(o=>o&&faire('partage',{ID:p.id,Action:'supprimer'}))},'Arrêter'))),
+    _.lb=h('div',{class:'champ'},_.lien=h('input',{readonly:'','aria-label':'Lien à envoyer',onfocus:e=>e.target.select()}),_.cop=h('button',{class:'b p',onclick:()=>copier(_.lien.value,_.cop)},'Copier le lien')),
+    _.note=h('p',{class:'note petit'}),_.err=h('p',{class:'err'}),_.vis=h('div',{class:'vis'}),
+    _.pied=h('p',{class:'doux petit'}));
+  n._=_;return n}
+function majE(_,p){
+  txt(_.nom,p.nom);txt(_.ch,p.chemin);
+  txt(_.info,(p.analyse&&!p.total?'Lecture du dossier…':nb(p.nb,'fichier')+', '+oct(p.total))+(p.fini?', lien expiré':p.expire?', expire le '+new Date(p.expire*1000).toLocaleString('fr',{dateStyle:'medium',timeStyle:'short'}):''));
+  _.pause.textContent=p.pause?'Reprendre':'Mettre en pause';_.pause.onclick=()=>faire('partage',{ID:p.id,Action:p.pause?'reprise':'pause'});_.pause.hidden=p.fini;
+  if(_.lien.value!=p.lien)_.lien.value=p.lien;_.lb.hidden=!p.lien||p.fini;
+  txt(_.note,p.fini?'Ce lien a expiré. Arrête ce partage et recrée-le pour avoir un nouveau lien.':p.pause?'En pause : personne ne peut télécharger pour l\'instant.':!p.lien?'Recherche de ton adresse publique…':p.ignores?nb(p.ignores,'élément')+' non partagé'+(p.ignores>1?'s':'')+' : raccourcis système ou fichiers illisibles.':'');
+  txt(_.err,p.erreur);
+  liste(_.vis,p.visiteurs.map(v=>({...v,id:v.ip})),v=>{const _={},n=h('div',{},h('div',{class:'leg nombre'},_.a=h('span'),_.b=h('span',{class:'doux'})),_.c=h('canvas',{role:'img'}));n.style.cssText='display:grid;gap:6px';n._=_;return n},(_,v)=>{
+    const q=pc(v.fait,p.total);txt(_.a,v.fait>=p.total?v.ip+' a tout reçu':v.ip+' : '+virg(q,1)+' %');
+    txt(_.b,v.vitesse?deb(v.vitesse)+', reste '+(dur((p.total-v.fait)/v.vitesse)||'longtemps'):v.fait>=p.total?oct(v.envoye)+' envoyés':'À l\'arrêt, dernier contact à '+new Date(v.vu*1000).toLocaleTimeString('fr',{timeStyle:'short'}));carte(_.c,v.carte,virg(q,1)+' % envoyé')});
+  txt(_.pied,p.visiteurs.length?legende(p.total)+(p.termines?', téléchargé en entier '+p.termines+' fois':''):p.termines?'Téléchargé en entier '+p.termines+' fois':'Personne n\'a encore commencé à télécharger.')}
+
+function creerR(r){
+  const _={};const n=h('article',{class:'item'},
+    h('div',{class:'t'},h('div',{},_.nom=h('h2'),_.ch=h('p',{class:'doux petit chemin'})),h('div',{class:'act'},_.act=h('button',{class:'b'}),
+      E.bureau?h('button',{class:'b',onclick:()=>faire('ouvrir',{ID:r.id})},'Ouvrir le dossier'):null,
+      h('button',{class:'b d',onclick:()=>demander('Retirer de la liste ?','Les fichiers déjà reçus restent sur le disque. Pour continuer plus tard, colle le même lien et choisis le même dossier.','Retirer').then(o=>o&&faire('reception',{ID:r.id,Action:'supprimer'}))},'Retirer'))),
+    h('div',{class:'leg nombre'},_.p=h('span',{class:'gros'}),_.v=h('span',{class:'doux'})),_.c=h('canvas',{role:'img'}),_.leg=h('p',{class:'doux petit'}),_.err=h('p'));
+  n._=_;return n}
+function majR(_,r){
+  const q=pc(r.fait,r.total),f=r.etat=='termine',act=r.etat=='encours'||r.etat=='attente';txt(_.nom,r.nom);txt(_.ch,r.dest);
+  txt(_.p,f?'Reçu en entier':r.carte?virg(q,1)+' %':r.etat=='encours'?'Connexion…':'');
+  txt(_.v,f?nb(r.nb,'fichier')+', '+oct(r.total):(r.carte?oct(r.fait)+' sur ':'')+oct(r.total)+(r.vitesse&&act?', '+deb(r.vitesse)+(dur((r.total-r.fait)/r.vitesse)?', reste '+dur((r.total-r.fait)/r.vitesse):''):''));
+  _.c.hidden=f||!r.carte;if(!_.c.hidden)carte(_.c,r.carte,virg(q,1)+' % reçu');txt(_.leg,_.c.hidden?'':legende(r.total));
+  _.act.hidden=f;_.act.textContent=act?'Mettre en pause':r.etat=='erreur'?'Réessayer':'Reprendre';_.act.onclick=()=>faire('reception',{ID:r.id,Action:act?'pause':'reprise'});
+  _.err.className=r.etat=='erreur'?'err':'note petit';txt(_.err,r.etat=='attente'?'En attente : '+r.erreur+'. Nouvel essai automatique toutes les 15 secondes.':r.erreur?maj1(r.erreur)+'.':'')}
+
+function etatLigne(){const n=E.reseau;
+  if(n.erreur)return['ko','Port indisponible'];if(!n.port||n.box=='recherche'||n.box=='')return['att','Connexion en cours'];if(!n.publique&&!E.reglages.adresse)return['ko','Pas d\'accès Internet'];
+  if(cgnat())return['ko','IP partagée par l\'opérateur'];if(n.box=='ouvert')return['ok','Accessible, port '+n.port];return['att','Port à vérifier']}
+const cgnat=()=>{const n=E.reseau;return n.box=='ouvert'&&n.ipBox&&n.publique&&n.ipBox!=n.publique};
+let essaiAcces=null;
+function diag(){const n=E.reseau,R=E.reglages,l=[],port=R.portPublic||n.port;
+  l.push(n.port?['ok','Partage écoute sur le port '+n.port,'']:['ko','Aucun port ouvert sur ce PC',n.erreur]);
+  if(!R.upnp)l.push(['att','Ouverture automatique désactivée','Redirige le port TCP '+port+' vers '+(n.locale||'cette machine')+', port '+n.port+', dans les réglages de ta box ou de ton pare-feu.']);
+  else l.push({ouvert:['ok','La box laisse passer le port '+n.port,''],refus:['ko','La box a refusé d\'ouvrir un port',maj1(n.boxDetail)+'. Redirige toi-même un port TCP vers '+n.locale+', port '+n.port+'. Chez Free, demande une adresse IPv4 « full stack » si aucun port ne passe.'],absente:['ko','Aucune box compatible trouvée','Active l\'UPnP dans ta box, ou redirige toi-même le port TCP '+port+' vers '+n.locale+'.']}[n.box]||['att','Recherche de la box…','']);
+  if(cgnat())l.push(['ko','Ton opérateur partage ton adresse IP','La box annonce '+n.ipBox+', Internet voit '+n.publique+'. Demande une IPv4 dédiée à ton opérateur.']);
+  else if(n.publique||!R.adresse)l.push(n.publique?['ok','Adresse publique : '+n.publique,'']:['ko','Adresse publique introuvable','Vérifie ta connexion Internet.']);
+  if(n.vitesseLan){const g=n.vitesseLan,t=g>=4294?'plus de 4 Gbit/s':g>=1000?virg(g/1000,1).replace(',0','')+' Gbit/s':g+' Mbit/s';l.push([g>1000?'ok':'att','Carte réseau : '+t,g>1000?'':'Tu ne dépasseras pas '+Math.round(g*.115)+' Mo/s environ, même avec une fibre plus rapide.'])}
+  if(essaiAcces)l.push([essaiAcces.ok?'ok':'att',essaiAcces.ok?'Accès vérifié':'Accès non confirmé',essaiAcces.message]);
+  const k=JSON.stringify(l);if(diag.k==k)return;diag.k=k;$('#diag').replaceChildren(...l.map(([c,t,d])=>h('li',{},h('span',{class:'pt '+c}),h('div',{},h('h3',{},t),d?h('p',{class:'doux petit'},d):null))))}
+$('#tester').onclick=async e=>{const b=e.target;b.disabled=true;b.textContent='Test en cours…';try{essaiAcces=await api('tester',{})}catch(x){bulle(maj1(x.message),1)}b.disabled=false;b.textContent='Tester l\'accès';maj()};
+
+const F=$('#reg');let sale=false;
+function remplir(){if(sale)return;const R=E.reglages;for(const i of F.elements)if(i.name){if(i.type=='checkbox')i.checked=R[i.name];else{const v=i.type=='number'&&!R[i.name]?'':R[i.name];if(i.value!=v)i.value=v}}}
+const marquer=()=>{sale=true;$('#modif').textContent='Modifications non enregistrées'};F.oninput=marquer;
+F.onsubmit=async e=>{e.preventDefault();const R={...E.reglages};for(const i of F.elements)if(i.name)R[i.name]=i.type=='checkbox'?i.checked:i.type=='number'?+i.value||0:i.value;
+  try{await api('reglages',{Reglages:R});sale=false;$('#modif').textContent='';essaiAcces=null;bulle('Réglages enregistrés');await maj()}catch(x){if(!x.auth)bulle(maj1(x.message),1)}};
+$('#chR').onclick=async()=>{const p=await choisir($('#dC'),F.elements.reception.value,async p=>p);if(p){F.elements.reception.value=p;marquer()}};
+
+// Explorateur de dossiers, commun à l'envoi et à la réception.
+function explorateur(slot){
+  const ch=h('input',{'aria-label':'Chemin du dossier',spellcheck:'false',autocomplete:'off'}),rac=h('div'),ds=h('div'),inf=h('p',{class:'doux petit'});let libre=0;
+  const err=slot.closest('form').querySelector('.err');
+  const aller=async p=>{try{const r=await api('parcourir?chemin='+encodeURIComponent(p));err.textContent='';ch.value=r.chemin;libre=r.libre;
+    rac.replaceChildren(...r.raccourcis.map(x=>h('button',{type:'button',onclick:()=>aller(x.chemin)},x.nom)));
+    ds.replaceChildren(...(r.parent?[h('button',{type:'button',onclick:()=>aller(r.parent)},'Dossier parent')]:[]),...r.dossiers.map(x=>h('button',{type:'button',onclick:()=>aller(x.chemin)},x.nom)));ds.scrollTop=0;
+    inf.textContent=nb(r.dossiers.length,'dossier')+' et '+nb(r.fichiers,'fichier')+' ici, '+oct(r.libre)+' libres sur ce disque'}catch(e){err.textContent=maj1(e.message)}};
+  ch.onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();aller(ch.value)}};
+  const nouv=h('button',{type:'button',class:'b',onclick:()=>{zone.hidden=!zone.hidden;zone.querySelector('input').focus()}},'Nouveau dossier'),
+    creer=async()=>{const i=zone.querySelector('input');try{const r=await api('dossier',{Chemin:ch.value,Nom:i.value.trim()});i.value='';zone.hidden=true;await aller(r.chemin)}catch(e){err.textContent=maj1(e.message)}},
+    zone=h('div',{class:'champ',hidden:''},h('input',{'aria-label':'Nom du nouveau dossier',placeholder:'Nom du nouveau dossier',onkeydown:e=>{if(e.key=='Enter'){e.preventDefault();creer()}}}),h('button',{type:'button',class:'b',onclick:creer},'Créer'));
+  slot.replaceChildren(h('div',{class:'champ'},ch,h('button',{type:'button',class:'b',onclick:()=>aller(ch.value)},'Aller'),nouv),zone,h('div',{class:'expl'},rac,ds),inf);
+  slot.style.cssText='display:grid;gap:10px';return{aller,valeur:()=>ch.value,libre:()=>libre}}
+function choisir(d,depart,valider){return new Promise(fin=>{
+  const x=explorateur(d.querySelector('.slot')),f=d.querySelector('form'),ok=f.querySelector('.b.p[value=oui]'),err=f.querySelector('.err');err.textContent='';x.aller(depart||'');
+  f.onsubmit=async e=>{if(e.submitter?.value!='oui')return;e.preventDefault();ok.disabled=true;err.textContent='';try{const r=await valider(x.valeur());f.onsubmit=null;d.close();fin(r??true)}catch(z){err.textContent=maj1(z.message)}ok.disabled=false};
+  d.onclose=()=>fin(null);d.showModal()})}
+let dernier='';
+const partager=async p=>{if(await choisir($('#dE'),p||dernier,async c=>{await api('partager',{Chemin:c,Heures:+$('#exp').value});dernier=c.replace(/[\\/][^\\/]+[\\/]?$/,'')})){await maj();aller('envoyer');bulle('Dossier partagé, copie le lien')}};
+$('#partager').onclick=()=>partager();
+async function recevoir(l){aller('recevoir');$('#lien').value=l;const b=$('#fLien button');b.disabled=true;b.textContent='Vérification…';let a;try{a=await api('apercu',{Lien:l})}catch(e){if(!e.auth)bulle(maj1(e.message),1)}b.disabled=false;b.textContent='Récupérer';if(!a)return;
+  $('#rNom').textContent='Recevoir « '+a.nom+' »';$('#rInfo').textContent=nb(a.nb,'fichier')+', '+oct(a.total)+'. Un dossier à ce nom sera créé à l\'endroit choisi.';
+  if(await choisir($('#dR'),E.reglages.reception,c=>api('recevoir',{Lien:l,Dest:c}))){$('#lien').value='';await maj()}}
+$('#fLien').onsubmit=e=>{e.preventDefault();const l=$('#lien').value.trim();if(l)recevoir(l);else $('#lien').focus()};
+
+function demander(t,p,o,mdp){const d=$('#dQ'),f=d.querySelector('form');$('#qT').textContent=t;$('#qP').textContent=p;$('#qO').textContent=o;$('#qL').hidden=!mdp;$('#qM').value='';f.onsubmit=null;return new Promise(r=>{d.returnValue='';d.onclose=()=>r(d.returnValue=='oui'?(mdp?$('#qM').value:true):null);d.showModal()})}
+$('#mdp').onclick=async()=>{const v=await demander('Changer le mot de passe','Au moins 10 caractères. Tous les appareils seront déconnectés.','Changer le mot de passe',1);if(v!=null)faire('motdepasse',{MotDePasse:v},'Mot de passe changé')};
+$('#deco').onclick=()=>faire('deconnexion',{});
+$('#quitter').onclick=async()=>{if(await demander('Quitter Partage ?','Tes liens ne répondront plus tant que Partage est fermé. Fermer la fenêtre suffit pour le laisser tourner en tâche de fond.','Quitter')){await api('quitter',{}).catch(()=>{});arret=true;fermee();setTimeout(()=>close(),600)}};
+$('#fL').onsubmit=async e=>{e.preventDefault();$('#eL').textContent='';const r=await fetch('/api/connexion',{method:'POST',headers:{'X-Partage':'1'},body:JSON.stringify({MotDePasse:$('#mp').value})});if(r.ok){$('#mp').value='';maj()}else $('#eL').textContent=maj1((await r.json()).erreur)};
+
+function rendre(){
+  document.body.classList.toggle('srv',!E.bureau);$$('.bureau').forEach(x=>x.hidden=!E.bureau);$$('.serveur').forEach(x=>x.hidden=E.bureau);
+  $('#vE').textContent=deb(E.montant);$('#vR').textContent=deb(E.descendant);
+  const aE=E.partages.reduce((n,p)=>n+p.visiteurs.filter(v=>v.vitesse).length,0),aR=E.receptions.filter(r=>r.etat=='encours').length;$('#nE').textContent=aE||'';$('#nR').textContent=aR||'';
+  const[c,t]=etatLigne();$('#ligne .pt').className='pt '+c;$('#ligne span:last-child').textContent=t;$('#ver').textContent='Version '+E.version;
+  if(vue=='envoyer'){$('#videE').hidden=E.partages.length>0;liste($('#lE'),E.partages,creerE,majE)}
+  if(vue=='recevoir'){$('#videR').hidden=E.receptions.length>0;liste($('#lR'),E.receptions,creerR,majR)}
+  if(vue=='connexion'){diag();remplir()}}
+let arret=false,rates=0;const fermee=()=>{montrer('arret');document.title='Partage (arrêté)'};
+async function maj(){let n;try{n=await api('etat')}catch(e){if(e.auth)return;if(++rates>2)fermee();return}
+  rates=0;if(arret)return;E=n;document.title='Partage';montrer('coque');rendre();
+  const o=E.ouvrir;if(o){$$('dialog[open]').forEach(d=>d.close());if(o.lien)recevoir(o.lien);else if(o.chemin)partager(o.chemin)}}
+aller('envoyer');(async()=>{for(;;){if(!arret&&$('#login').hidden)await maj();await new Promise(r=>setTimeout(r,1000))}})();
+</script></body></html>

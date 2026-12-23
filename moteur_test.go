@@ -1,0 +1,117 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"net"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestNomSur(t *testing.T) {
+	for _, p := range []string{"", ".", "..", "../x", "/etc/x", `a\..\b`, "a/../../b"} {
+		if nomSur(p) {
+			t.Error(p)
+		}
+	}
+	if !nomSur("a/é b.txt") {
+		t.Error("refus à tort")
+	}
+}
+
+func TestCarte(t *testing.T) {
+	for _, total := range []int64{0, 1, 239, 240, 241, 1e6 + 7} {
+		c := &carte{total: total}
+		c.ajouter(0, total)
+		if c.fait() != total {
+			t.Error(total, c.fait())
+		}
+		c.ajouter(0, -total)
+		if c.fait() != 0 {
+			t.Error("retrait", total)
+		}
+	}
+}
+
+func TestMotDePasse(t *testing.T) {
+	h := hacher("correct horse")
+	if !verifierMDP(h, "correct horse") || verifierMDP(h, "autre") || verifierMDP("", "") {
+		t.Fatal()
+	}
+}
+
+func TestRacine(t *testing.T) {
+	m := &Moteur{racine: t.TempDir()}
+	dehors := t.TempDir()
+	os.Symlink(dehors, filepath.Join(m.racine, "lien"))
+	for _, p := range []string{dehors, filepath.Join(m.racine, ".."), filepath.Join(m.racine, "lien"), "relatif", ""} {
+		if _, err := m.dossierAutorise(p); err == nil {
+			t.Error("accepté :", p)
+		}
+	}
+	if _, err := m.dossierAutorise(m.racine); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestTransfert(t *testing.T) {
+	src, dst := filepath.Join(t.TempDir(), "jeu"), t.TempDir()
+	os.MkdirAll(filepath.Join(src, "a", "vide"), 0o755)
+	gros := make([]byte, 2*tailleBloc+12345)
+	rand.Read(gros)
+	fichiers := map[string][]byte{"gros.bin": gros, "zero": {}, "a/é #1 %20.txt": []byte("salut")}
+	for n, b := range fichiers {
+		if err := os.WriteFile(filepath.Join(src, n), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, err := nouveauMoteur(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := nouveauMoteur(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer servirDouble(ln, a.cert, a, a)()
+	p, err := a.partager(src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lien := a.lienVers(p, "127.0.0.1", ln.Addr().(*net.TCPAddr).Port)
+	if _, err := b.recevoir(context.Background(), lien[:len(lien)-4]+"zzzz", dst); err == nil {
+		t.Fatal("empreinte fausse acceptée")
+	}
+	r, err := b.recevoir(context.Background(), lien, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-r.fini:
+	case <-time.After(30 * time.Second):
+		t.Fatal("trop long")
+	}
+	if r.Etat != termine {
+		t.Fatal(r.Etat, r.Erreur)
+	}
+	for n, x := range fichiers {
+		y, err := os.ReadFile(filepath.Join(dst, "jeu", n))
+		if err != nil || !bytes.Equal(x, y) {
+			t.Error(n, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dst, "jeu", "a", "vide")); err != nil {
+		t.Error(err)
+	}
+	a.actionPartage(p.ID, "supprimer")
+	if _, err := b.apercu(context.Background(), lien); err == nil {
+		t.Error("lien encore valable après suppression")
+	}
+}

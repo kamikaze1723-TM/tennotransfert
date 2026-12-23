@@ -1,0 +1,420 @@
+package main
+
+import (
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	_ "embed"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed web/app.html
+var pageApp []byte
+
+// Admin : l'interface. Sur PC, réservée à cette machine par une clé tirée au
+// lancement ; sur serveur, protégée par un mot de passe.
+type Admin struct {
+	m       *Moteur
+	hote    string // Host attendu, sur PC (bloque le « DNS rebinding »)
+	cle     string
+	cookie  string
+	sur     bool // cookie réservé au HTTPS
+	quitter func()
+
+	mu       sync.Mutex
+	sessions map[string]time.Time
+	essai    sync.Mutex
+	aOuvrir  map[string]string // demandé par un second lancement : dossier ou lien
+}
+
+func hacher(mdp string) string {
+	sel := make([]byte, 16)
+	rand.Read(sel)
+	return base64.StdEncoding.EncodeToString(append(sel, deriver(mdp, sel)...))
+}
+
+func deriver(mdp string, sel []byte) []byte {
+	k, err := pbkdf2.Key(sha256.New, mdp, sel, 600000, 32)
+	if err != nil {
+		panic(err)
+	}
+	return k
+}
+
+func verifierMDP(hache, mdp string) bool {
+	b, err := base64.StdEncoding.DecodeString(hache)
+	return err == nil && len(b) == 48 && subtle.ConstantTimeCompare(b[16:], deriver(mdp, b[:16])) == 1
+}
+
+func (a *Admin) connecte(r *http.Request) bool {
+	c, err := r.Cookie(a.cookie)
+	if err != nil {
+		return false
+	}
+	if a.cle != "" {
+		return subtle.ConstantTimeCompare([]byte(c.Value), []byte(a.cle)) == 1
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	t, ok := a.sessions[c.Value]
+	if ok && time.Since(t) > 30*24*time.Hour {
+		delete(a.sessions, c.Value)
+		return false
+	}
+	return ok
+}
+
+func (a *Admin) poserCookie(w http.ResponseWriter, v string, age int) {
+	http.SetCookie(w, &http.Cookie{Name: a.cookie, Value: v, Path: "/", HttpOnly: true, Secure: a.sur, SameSite: http.SameSiteStrictMode, MaxAge: age})
+}
+
+func repondre(w http.ResponseWriter, v any, err error) {
+	w.Header().Set("Content-Type", "application/json")
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		v = map[string]string{"erreur": message(err)}
+	}
+	if v == nil {
+		v = struct{}{}
+	}
+	json.NewEncoder(w).Encode(v)
+}
+
+func (a *Admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'")
+	if a.hote != "" && r.Host != a.hote {
+		http.Error(w, "adresse refusée", http.StatusForbidden)
+		return
+	}
+	if r.URL.Path == "/" && r.Method == http.MethodGet {
+		if k := r.URL.Query().Get("cle"); a.cle != "" && subtle.ConstantTimeCompare([]byte(k), []byte(a.cle)) == 1 {
+			a.poserCookie(w, a.cle, 0)
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		if a.cle != "" && !a.connecte(r) {
+			http.Error(w, "Ouvre Partage depuis son icône, près de l'horloge.", http.StatusForbidden)
+			return
+		}
+		h.Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(pageApp)
+		return
+	}
+	if !strings.HasPrefix(r.URL.Path, "/api/") {
+		http.NotFound(w, r)
+		return
+	}
+	// Un autre site ne peut pas envoyer cet en-tête à notre place.
+	if r.Header.Get("X-Partage") != "1" {
+		http.Error(w, "requête refusée", http.StatusForbidden)
+		return
+	}
+	if r.URL.Path == "/api/connexion" && a.cle == "" && r.Method == http.MethodPost {
+		a.seConnecter(w, r)
+		return
+	}
+	if !a.connecte(r) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		fmt.Fprint(w, `{"erreur":"connecte-toi"}`)
+		return
+	}
+	a.api(w, r)
+}
+
+func (a *Admin) seConnecter(w http.ResponseWriter, r *http.Request) {
+	var q struct{ MotDePasse string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&q); err != nil {
+		repondre(w, nil, err)
+		return
+	}
+	a.essai.Lock() // un essai à la fois, et une pause après chaque erreur
+	defer a.essai.Unlock()
+	a.m.mu.Lock()
+	hache := a.m.mdp
+	a.m.mu.Unlock()
+	if !verifierMDP(hache, q.MotDePasse) {
+		time.Sleep(time.Second)
+		repondre(w, nil, errors.New("mot de passe incorrect"))
+		return
+	}
+	s := alea(32)
+	a.mu.Lock()
+	a.sessions[s] = time.Now()
+	a.mu.Unlock()
+	a.poserCookie(w, s, 30*24*3600)
+	repondre(w, nil, nil)
+}
+
+type vueVisiteur struct {
+	IP      string  `json:"ip"`
+	Vitesse float64 `json:"vitesse"`
+	Envoye  int64   `json:"envoye"`
+	Fait    int64   `json:"fait"`
+	Carte   string  `json:"carte"`
+	Vu      int64   `json:"vu"`
+}
+type vuePartage struct {
+	*Partage
+	Lien      string        `json:"lien"`
+	Local     string        `json:"lienLocal"`
+	Analyse   bool          `json:"analyse"`
+	Erreur    string        `json:"erreur"`
+	Ignores   int           `json:"ignores"`
+	Total     int64         `json:"total"`
+	Nb        int           `json:"nb"`
+	Fini      bool          `json:"fini"`
+	Visiteurs []vueVisiteur `json:"visiteurs"`
+}
+type vueReception struct {
+	*Reception
+	Vitesse float64 `json:"vitesse"`
+	Fait    int64   `json:"fait"`
+	Carte   string  `json:"carte"`
+}
+
+// etat est encodé sous verrou : les valeurs bougent pendant les transferts.
+func (a *Admin) etat() json.RawMessage {
+	m := a.m
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ps := []vuePartage{}
+	var montant, descendant float64
+	for _, p := range m.partages {
+		v := vuePartage{Partage: p, Lien: m.lien(p), Analyse: p.analyse, Erreur: p.erreur, Ignores: p.ignores,
+			Total: p.total, Nb: p.nb, Fini: p.expire(), Visiteurs: []vueVisiteur{}}
+		if m.bureau && m.reseau.Port != 0 && m.reseau.Locale != "" {
+			v.Local = m.lienVers(p, m.reseau.Locale, m.reseau.Port)
+		}
+		for _, x := range p.visiteurs {
+			n := x.octets.total.Load()
+			fait, dessin := x.avancement()
+			if n == 0 && fait == 0 {
+				continue // a seulement regardé la page
+			}
+			montant += x.octets.vitesse
+			v.Visiteurs = append(v.Visiteurs, vueVisiteur{x.ip, x.octets.vitesse, n, fait, dessin, x.dernier.Unix()})
+		}
+		sort.Slice(v.Visiteurs, func(i, j int) bool { return v.Visiteurs[i].Vu > v.Visiteurs[j].Vu })
+		v.Visiteurs = v.Visiteurs[:min(len(v.Visiteurs), 20)]
+		ps = append(ps, v)
+	}
+	rs := []vueReception{}
+	for _, r := range m.receptions {
+		v := vueReception{Reception: r, Vitesse: r.octets.vitesse}
+		if r.carte != nil {
+			v.Fait, v.Carte = r.carte.fait(), r.carte.texte()
+		}
+		if r.Etat == termine {
+			v.Fait, v.Carte = r.Total, ""
+		}
+		if r.Etat != enCours {
+			v.Vitesse = 0
+		}
+		descendant += v.Vitesse
+		rs = append(rs, v)
+	}
+	a.mu.Lock()
+	ouvrir := a.aOuvrir
+	a.aOuvrir = nil
+	a.mu.Unlock()
+	b, _ := json.Marshal(map[string]any{"version": version, "bureau": m.bureau, "windows": estWindows, "partages": ps, "receptions": rs, "reglages": m.cfg,
+		"reseau": m.reseau, "montant": montant, "descendant": descendant, "racine": m.racine, "ouvrir": ouvrir})
+	return b
+}
+
+type entree struct {
+	Nom    string `json:"nom"`
+	Chemin string `json:"chemin"`
+}
+
+func (a *Admin) parcourir(p string) (any, error) {
+	rac := []entree{}
+	if a.m.racine != "" {
+		rac = append(rac, entree{"Données", a.m.racine})
+	} else {
+		if h, err := os.UserHomeDir(); err == nil {
+			for _, d := range [][2]string{{"Desktop", "Bureau"}, {"Downloads", "Téléchargements"}, {"Documents", "Documents"}, {"Videos", "Vidéos"}} {
+				if i, err := os.Stat(filepath.Join(h, d[0])); err == nil && i.IsDir() {
+					rac = append(rac, entree{d[1], filepath.Join(h, d[0])})
+				}
+			}
+			rac = append(rac, entree{"Dossier personnel", h})
+		}
+		for _, l := range lecteurs() {
+			rac = append(rac, entree{"Disque " + l, l})
+		}
+	}
+	if p == "" {
+		p = rac[0].Chemin
+	}
+	p, err := a.m.dossierAutorise(p)
+	if err != nil {
+		return nil, err
+	}
+	es, err := os.ReadDir(p)
+	if err != nil {
+		return nil, errors.New("Windows refuse l'accès à ce dossier")
+	}
+	ds := []entree{}
+	nf := 0
+	for _, e := range es {
+		if !e.IsDir() {
+			nf++
+		} else if !strings.HasPrefix(e.Name(), "$") && e.Name() != "System Volume Information" {
+			ds = append(ds, entree{e.Name(), filepath.Join(p, e.Name())})
+		}
+	}
+	sort.Slice(ds, func(i, j int) bool { return strings.ToLower(ds[i].Nom) < strings.ToLower(ds[j].Nom) })
+	parent := filepath.Dir(p)
+	if _, err := a.m.dossierAutorise(parent); err != nil || parent == p {
+		parent = ""
+	}
+	libre, _ := espaceLibre(p)
+	return map[string]any{"chemin": p, "parent": parent, "dossiers": ds, "fichiers": nf, "raccourcis": rac, "libre": libre}, nil
+}
+
+func (a *Admin) api(w http.ResponseWriter, r *http.Request) {
+	m := a.m
+	route := strings.TrimPrefix(r.URL.Path, "/api/")
+	if r.Method == http.MethodGet {
+		switch route {
+		case "etat":
+			repondre(w, a.etat(), nil)
+		case "parcourir":
+			v, err := a.parcourir(r.URL.Query().Get("chemin"))
+			repondre(w, v, err)
+		default:
+			http.NotFound(w, r)
+		}
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "méthode refusée", http.StatusMethodNotAllowed)
+		return
+	}
+	var q struct {
+		ID, Action, Chemin, Nom, Lien, Dest, MotDePasse string
+		Heures                                          int
+		Reglages                                        *Config
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&q); err != nil {
+		repondre(w, nil, err)
+		return
+	}
+	switch route {
+	case "partager":
+		_, err := m.partager(q.Chemin, q.Heures)
+		repondre(w, nil, err)
+	case "partage":
+		repondre(w, nil, m.actionPartage(q.ID, q.Action))
+	case "apercu":
+		l, err := m.apercu(r.Context(), q.Lien)
+		if err != nil {
+			repondre(w, nil, err)
+			return
+		}
+		repondre(w, map[string]any{"nom": l.Nom, "total": l.Total, "nb": len(l.Fichiers)}, nil)
+	case "recevoir":
+		_, err := m.recevoir(r.Context(), q.Lien, q.Dest)
+		repondre(w, nil, err)
+	case "reception":
+		repondre(w, nil, m.actionReception(q.ID, q.Action))
+	case "reglages":
+		if q.Reglages == nil {
+			repondre(w, nil, errors.New("réglages manquants"))
+			return
+		}
+		repondre(w, nil, m.regler(*q.Reglages))
+	case "dossier":
+		p, err := m.dossierAutorise(q.Chemin)
+		if err == nil && (q.Nom == "" || strings.ContainsAny(q.Nom, `/\:*?"<>|`) || !filepath.IsLocal(q.Nom) || q.Nom == ".") {
+			err = errors.New("nom de dossier impossible")
+		}
+		if err == nil {
+			p = filepath.Join(p, q.Nom)
+			if err = os.Mkdir(p, 0o755); errors.Is(err, os.ErrExist) {
+				err = errors.New("ce dossier existe déjà")
+			}
+		}
+		repondre(w, map[string]string{"chemin": p}, err)
+	case "tester":
+		ok, msg := m.testerAcces(r.Context())
+		m.reveillerReseau()
+		repondre(w, map[string]any{"ok": ok, "message": msg}, nil)
+	case "ouvrir":
+		m.mu.Lock()
+		p := ""
+		if i := slices.IndexFunc(m.receptions, func(r *Reception) bool { return r.ID == q.ID }); i >= 0 {
+			p = m.receptions[i].Dest
+		}
+		if i := slices.IndexFunc(m.partages, func(r *Partage) bool { return r.ID == q.ID }); i >= 0 {
+			p = m.partages[i].Chemin
+		}
+		m.mu.Unlock()
+		if p == "" || !m.bureau {
+			repondre(w, nil, errors.New("dossier introuvable"))
+			return
+		}
+		repondre(w, nil, ouvrirDossier(p))
+	case "demande": // second lancement du programme, sur ce PC
+		a.mu.Lock()
+		if q.Lien != "" || q.Chemin != "" {
+			a.aOuvrir = map[string]string{"lien": q.Lien, "chemin": q.Chemin}
+		}
+		a.mu.Unlock()
+		repondre(w, nil, nil)
+	case "motdepasse":
+		if m.bureau {
+			http.NotFound(w, r)
+			return
+		}
+		if len(q.MotDePasse) < 10 {
+			repondre(w, nil, errors.New("choisis un mot de passe d'au moins 10 caractères"))
+			return
+		}
+		k := hacher(q.MotDePasse)
+		m.mu.Lock()
+		m.mdp = k
+		m.sauver()
+		m.mu.Unlock()
+		a.mu.Lock()
+		clear(a.sessions) // déconnecte partout
+		a.mu.Unlock()
+		repondre(w, nil, nil)
+	case "deconnexion":
+		if c, err := r.Cookie(a.cookie); err == nil {
+			a.mu.Lock()
+			delete(a.sessions, c.Value)
+			a.mu.Unlock()
+		}
+		a.poserCookie(w, "", -1)
+		repondre(w, nil, nil)
+	case "quitter":
+		if !m.bureau {
+			http.NotFound(w, r)
+			return
+		}
+		repondre(w, nil, nil)
+		go func() { time.Sleep(300 * time.Millisecond); a.quitter() }()
+	default:
+		http.NotFound(w, r)
+	}
+}
