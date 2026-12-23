@@ -54,7 +54,7 @@ Le proxy doit transmettre `X-Forwarded-For` et `X-Forwarded-Proto`.
 ## Pousser et publier
 
 ```sh
-gh repo create tennotransfert --private --source . --push
+gh repo create TennoTransfert --private --source . --push
 ```
 
 À chaque push sur `main`, GitHub teste le code et publie l'image Docker sur `ghcr.io`.

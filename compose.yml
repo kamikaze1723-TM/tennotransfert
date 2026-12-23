@@ -2,7 +2,7 @@ services:
   tennotransfert:
     build: .
     # Une fois l'image poussée sur GitHub, remplace « build: . » par :
-    # image: ghcr.io/TON-COMPTE/tennotransfert:latest
+    # image: ghcr.io/kamikaze1723-tm/tennotransfert:latest
     restart: unless-stopped
     read_only: true               # seuls /data et /config sont modifiables
     cap_drop: [ALL]
