@@ -1,5 +1,5 @@
-partage
-partage.exe
-partage-linux-*
+tennotransfert
+*.exe
+tennotransfert-linux-*
 .env
 fichiers/

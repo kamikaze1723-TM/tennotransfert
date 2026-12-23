@@ -110,7 +110,7 @@ func (a *Admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if a.cle != "" && !a.connecte(r) {
-			http.Error(w, "Ouvre Partage depuis son icône, près de l'horloge.", http.StatusForbidden)
+			http.Error(w, "Ouvre TennoTransfert depuis son icône, près de l'horloge.", http.StatusForbidden)
 			return
 		}
 		h.Set("Content-Type", "text/html; charset=utf-8")
@@ -275,9 +275,13 @@ func (a *Admin) parcourir(p string) (any, error) {
 	}
 	ds := []entree{}
 	nf := 0
+	fs := []map[string]any{}
 	for _, e := range es {
 		if !e.IsDir() {
 			nf++
+			if i, err := e.Info(); err == nil && i.Mode().IsRegular() && len(fs) < 5000 {
+				fs = append(fs, map[string]any{"nom": e.Name(), "taille": i.Size()})
+			}
 		} else if !strings.HasPrefix(e.Name(), "$") && e.Name() != "System Volume Information" {
 			ds = append(ds, entree{e.Name(), filepath.Join(p, e.Name())})
 		}
@@ -288,7 +292,7 @@ func (a *Admin) parcourir(p string) (any, error) {
 		parent = ""
 	}
 	libre, _ := espaceLibre(p)
-	return map[string]any{"chemin": p, "parent": parent, "dossiers": ds, "fichiers": nf, "raccourcis": rac, "libre": libre}, nil
+	return map[string]any{"chemin": p, "parent": parent, "dossiers": ds, "fichiers": nf, "liste": fs, "raccourcis": rac, "libre": libre}, nil
 }
 
 func (a *Admin) api(w http.ResponseWriter, r *http.Request) {
@@ -312,6 +316,8 @@ func (a *Admin) api(w http.ResponseWriter, r *http.Request) {
 	}
 	var q struct {
 		ID, Action, Chemin, Nom, Lien, Dest, MotDePasse string
+		Elements                                        []string
+		Depots                                          []depot
 		Heures                                          int
 		Reglages                                        *Config
 	}
@@ -321,8 +327,14 @@ func (a *Admin) api(w http.ResponseWriter, r *http.Request) {
 	}
 	switch route {
 	case "partager":
-		_, err := m.partager(q.Chemin, q.Heures)
+		_, err := m.partager(q.Chemin, q.Elements, q.Heures)
 		repondre(w, nil, err)
+	case "deposer":
+		if !m.bureau {
+			http.NotFound(w, r)
+			return
+		}
+		repondre(w, nil, m.deposer(q.Depots))
 	case "partage":
 		repondre(w, nil, m.actionPartage(q.ID, q.Action))
 	case "apercu":
@@ -377,7 +389,7 @@ func (a *Admin) api(w http.ResponseWriter, r *http.Request) {
 	case "demande": // second lancement du programme, sur ce PC
 		a.mu.Lock()
 		if q.Lien != "" || q.Chemin != "" {
-			a.aOuvrir = map[string]string{"lien": q.Lien, "chemin": q.Chemin}
+			a.aOuvrir = map[string]string{"lien": q.Lien, "chemin": q.Chemin, "nom": q.Nom}
 		}
 		a.mu.Unlock()
 		repondre(w, nil, nil)

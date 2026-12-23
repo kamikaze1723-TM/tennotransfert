@@ -1,17 +1,17 @@
-# Partage
+# TennoTransfert
 
 Envoie un dossier complet par un lien, sans zip, directement depuis ton PC ou ton serveur.
 Un seul programme pour envoyer, recevoir et servir. Go, sans dépendance externe.
 
 ## Sur PC (Windows)
 
-Lance `partage.exe`. La fenêtre peut être fermée : Partage continue près de l'horloge.
-Clic droit sur l'icône pour quitter. Les réglages sont dans `%AppData%\Partage`.
+Lance `TennoTransfert.exe`. La fenêtre peut être fermée : TennoTransfert continue près de l'horloge.
+Clic droit sur l'icône pour quitter. Les réglages sont dans `%AppData%\TennoTransfert`.
 
 ## Sur serveur
 
 ```sh
-echo "PARTAGE_MOT_DE_PASSE=au-moins-10-caracteres" > .env
+echo "TENNO_MOT_DE_PASSE=au-moins-10-caracteres" > .env
 mkdir -p fichiers && sudo chown 1000:1000 fichiers
 docker compose up -d --build
 ```
@@ -30,37 +30,37 @@ directement, remplace `127.0.0.1:8444:8444` par `8444:8444` et prends un mot de 
 lien dans « Recevoir » sur le serveur. Il sera ensuite dans `fichiers/`, prêt à être partagé
 même PC éteint.
 
-Sans Docker : voir `partage.service`.
+Sans Docker : voir `tennotransfert.service`.
 
 ### Variables
 
 | Variable | Défaut | Rôle |
 |---|---|---|
-| `PARTAGE_MOT_DE_PASSE` | tiré au hasard, affiché au premier lancement | Accès à l'administration |
-| `PARTAGE_ADRESSE` | IP publique détectée | IP, domaine, ou URL `https://` complète |
-| `PARTAGE_PORT` / `PARTAGE_PORT_PUBLIC` | 8443 / le même | Port d'écoute / port mis dans les liens |
-| `PARTAGE_ADMIN` | `:8444` | Adresse d'écoute de l'administration |
-| `PARTAGE_RACINE` / `PARTAGE_DONNEES` | `/data` / `/config` | Fichiers accessibles / réglages et clés |
-| `PARTAGE_CERT` / `PARTAGE_CLE` | certificat auto-signé | Certificat PEM d'un nom de domaine |
-| `PARTAGE_PROXY` | non | `1` derrière un reverse proxy qui gère le HTTPS |
+| `TENNO_MOT_DE_PASSE` | tiré au hasard, affiché au premier lancement | Accès à l'administration |
+| `TENNO_ADRESSE` | IP publique détectée | IP, domaine, ou URL `https://` complète |
+| `TENNO_PORT` / `TENNO_PORT_PUBLIC` | 8443 / le même | Port d'écoute / port mis dans les liens |
+| `TENNO_ADMIN` | `:8444` | Adresse d'écoute de l'administration |
+| `TENNO_RACINE` / `TENNO_DONNEES` | `/data` / `/config` | Fichiers accessibles / réglages et clés |
+| `TENNO_CERT` / `TENNO_CLE` | certificat auto-signé | Certificat PEM d'un nom de domaine |
+| `TENNO_PROXY` | non | `1` derrière un reverse proxy qui gère le HTTPS |
 
-Avec `PARTAGE_PROXY=1`, mets `PARTAGE_ADRESSE=https://partage.exemple.fr` et ne rends les
+Avec `TENNO_PROXY=1`, mets `TENNO_ADRESSE=https://partage.exemple.fr` et ne rends les
 ports 8443 et 8444 joignables que par le proxy : ils répondent alors en HTTP simple.
 
 ## Pousser et publier
 
 ```sh
-gh repo create partage --private --source . --push
+gh repo create tennotransfert --private --source . --push
 ```
 
 À chaque push sur `main`, GitHub teste le code et publie l'image Docker sur `ghcr.io`.
-Un tag `v3.0.0` crée en plus une version avec `partage.exe`.
+Un tag `v3.1.0` crée en plus une version avec `TennoTransfert.exe`.
 
 ## Compiler
 
 ```sh
 go build .                                                            # Linux
-GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H windowsgui" .   # Windows
+GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H windowsgui" -o TennoTransfert.exe .   # Windows
 ```
 
 ## Sécurité

@@ -45,14 +45,16 @@ type liste struct {
 }
 
 type Partage struct {
-	ID       string `json:"id"`
-	Nom      string `json:"nom"`
-	Chemin   string `json:"chemin"`
-	Jeton    string `json:"jeton"`
-	Cree     int64  `json:"cree"`
-	Expire   int64  `json:"expire"` // secondes Unix, 0 = jamais
-	Pause    bool   `json:"pause"`
-	Termines int    `json:"termines"`
+	ID     string `json:"id"`
+	Nom    string `json:"nom"`
+	Chemin string `json:"chemin"`
+	// Elements limite le partage à certains fichiers ou dossiers de Chemin ; vide = tout.
+	Elements []string `json:"elements,omitempty"`
+	Jeton    string   `json:"jeton"`
+	Cree     int64    `json:"cree"`
+	Expire   int64    `json:"expire"` // secondes Unix, 0 = jamais
+	Pause    bool     `json:"pause"`
+	Termines int      `json:"termines"`
 
 	analyse   bool
 	erreur    string
@@ -92,7 +94,7 @@ func (p *Partage) preparer() {
 
 func (p *Partage) expire() bool { return p.Expire > 0 && time.Now().Unix() >= p.Expire }
 
-func scanner(racine, nom string) (*liste, int, error) {
+func scanner(racine, nom string, seulement []string) (*liste, int, error) {
 	l := &liste{Nom: nom, Dossiers: []string{}, Fichiers: []fichier{}}
 	ignores := 0
 	err := filepath.WalkDir(racine, func(p string, d fs.DirEntry, err error) error {
@@ -108,6 +110,12 @@ func scanner(racine, nom string) (*liste, int, error) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
+		if len(seulement) > 0 && !strings.Contains(rel, "/") && !slices.Contains(seulement, rel) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
 		if d.IsDir() {
 			l.Dossiers = append(l.Dossiers, rel)
 			return nil
@@ -136,11 +144,14 @@ func (m *Moteur) analyser(p *Partage) {
 	p.analyse = true
 	m.mu.Unlock()
 
-	l, ignores, err := scanner(p.Chemin, p.Nom)
+	l, ignores, err := scanner(p.Chemin, p.Nom, p.Elements)
 	var b []byte
 	if err == nil {
 		l.Exe = exeWindows() != ""
 		b, err = json.Marshal(l)
+	}
+	if err == nil && len(p.Elements) > 0 && len(l.Fichiers)+len(l.Dossiers) == 0 {
+		err = errors.New("les fichiers choisis n'existent plus")
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -160,7 +171,7 @@ func (m *Moteur) analyser(p *Partage) {
 	}
 }
 
-func (m *Moteur) partager(chemin string, heures int) (*Partage, error) {
+func (m *Moteur) partager(chemin string, elements []string, heures int) (*Partage, error) {
 	chemin, err := m.dossierAutorise(chemin)
 	if err != nil {
 		return nil, err
@@ -169,16 +180,31 @@ func (m *Moteur) partager(chemin string, heures int) (*Partage, error) {
 	if strings.ContainsAny(nom, `/\:`) || nom == "." { // racine d'un disque
 		nom = "Disque " + strings.Trim(filepath.VolumeName(chemin), `:\`)
 	}
-	p := &Partage{ID: alea(6), Nom: nom, Chemin: chemin, Jeton: alea(18), Cree: time.Now().Unix()}
+	for _, e := range elements {
+		if !nomSur(e) || strings.Contains(e, "/") {
+			return nil, errors.New("fichier refusé : " + e)
+		}
+		if _, err := os.Lstat(filepath.Join(chemin, e)); err != nil {
+			return nil, errors.New("fichier introuvable : " + e)
+		}
+	}
+	slices.Sort(elements)
+	elements = slices.Compact(elements)
+	if len(elements) == 1 { // chez le destinataire, le fichier arrive dans un dossier à son nom
+		if n := strings.TrimRight(strings.TrimSuffix(elements[0], filepath.Ext(elements[0])), ". "); n != "" {
+			nom = n
+		}
+	}
+	p := &Partage{Elements: elements, ID: alea(6), Nom: nom, Chemin: chemin, Jeton: alea(18), Cree: time.Now().Unix()}
 	if heures > 0 {
 		p.Expire = time.Now().Add(time.Duration(heures) * time.Hour).Unix()
 	}
 	p.preparer()
 	m.mu.Lock()
 	for _, q := range m.partages {
-		if q.Chemin == chemin && !q.expire() {
+		if q.Chemin == chemin && slices.Equal(q.Elements, elements) && !q.expire() {
 			m.mu.Unlock()
-			return nil, errors.New("ce dossier est déjà partagé")
+			return nil, errors.New("c'est déjà partagé")
 		}
 	}
 	m.partages = append([]*Partage{p}, m.partages...)
@@ -246,7 +272,7 @@ func servirAccueil(w http.ResponseWriter, r *http.Request) {
 	w.Write(pageDestinataire)
 }
 
-// ServeHTTP : /{jeton}/liste, /{jeton}/b/{fichier}, /{jeton}/partage.exe
+// ServeHTTP : /{jeton}/liste, /{jeton}/b/{fichier}, /{jeton}/tennotransfert.exe
 func (m *Moteur) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	jeton, reste, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	if !ok || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
@@ -309,8 +335,8 @@ func (m *Moteur) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case reste == "liste":
 		h.Set("Content-Type", "application/json")
 		w.Write(contenu)
-	case reste == "partage.exe" && exeWindows() != "":
-		h.Set("Content-Disposition", `attachment; filename="partage.exe"`)
+	case reste == "tennotransfert.exe" && exeWindows() != "":
+		h.Set("Content-Disposition", `attachment; filename="TennoTransfert.exe"`)
 		http.ServeFile(w, r, exeWindows())
 	case strings.HasPrefix(reste, "b/") && connu:
 		m.envoyer(w, r, p, v, f)
@@ -408,14 +434,14 @@ func (s *sortie) ReadFrom(r io.Reader) (total int64, err error) {
 }
 
 // exeWindows : le programme à proposer au destinataire. Sous Linux, un
-// partage.exe posé à côté du binaire.
+// tennotransfert.exe posé à côté du binaire.
 var exeWindows = sync.OnceValue(func() string {
 	exe, err := os.Executable()
 	if err != nil {
 		return ""
 	}
 	if runtime.GOOS != "windows" {
-		exe = filepath.Join(filepath.Dir(exe), "partage.exe")
+		exe = filepath.Join(filepath.Dir(exe), "tennotransfert.exe")
 	}
 	if _, err := os.Stat(exe); err != nil {
 		return ""

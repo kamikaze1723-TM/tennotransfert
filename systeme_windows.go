@@ -57,7 +57,7 @@ func u16(s string) *uint16 {
 }
 
 func erreurFatale(s string) {
-	pMessageBox.Call(0, uintptr(unsafe.Pointer(u16(s))), uintptr(unsafe.Pointer(u16("Partage"))), 0x10)
+	pMessageBox.Call(0, uintptr(unsafe.Pointer(u16(s))), uintptr(unsafe.Pointer(u16("TennoTransfert"))), 0x10)
 }
 
 func cache(nom string, args ...string) *exec.Cmd {
@@ -82,14 +82,36 @@ func demarrageAuto(actif bool) error {
 		return err
 	}
 	if !actif {
-		reg("delete", cleRun, "/v", "Partage", "/f") // absent : rien à faire
+		reg("delete", cleRun, "/v", "TennoTransfert", "/f") // absent : rien à faire
 		return nil
 	}
-	return reg("add", cleRun, "/v", "Partage", "/t", "REG_SZ", "/d", `"`+exe+`" --fond`, "/f")
+	return reg("add", cleRun, "/v", "TennoTransfert", "/t", "REG_SZ", "/d", `"`+exe+`" --fond`, "/f")
+}
+
+// oublierAncienNom retire ce que l'application avait inscrit quand elle s'appelait Partage.
+func oublierAncienNom() {
+	reg("delete", cleRun, "/v", "Partage", "/f")
+	reg("delete", `HKCU\Software\Classes\partage`, "/f")
+}
+
+// fenetresExplorateur rend les dossiers ouverts dans l'Explorateur de fichiers.
+func fenetresExplorateur() (l []string) {
+	exe := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
+	const script = `[Console]::OutputEncoding=[Text.Encoding]::UTF8; (New-Object -ComObject Shell.Application).Windows() | ForEach-Object { try { $_.Document.Folder.Self.Path } catch {} }`
+	out, err := cache(exe, "-NoProfile", "-NonInteractive", "-Command", script).Output()
+	if err != nil {
+		return nil
+	}
+	for _, s := range strings.Split(string(out), "\n") {
+		if s = strings.TrimSpace(s); filepath.IsAbs(s) {
+			l = append(l, s)
+		}
+	}
+	return
 }
 
 func enregistrerProtocole(actif bool) error {
-	const k = `HKCU\Software\Classes\partage`
+	const k = `HKCU\Software\Classes\tennotransfert`
 	if !actif {
 		reg("delete", k, "/f")
 		return nil
@@ -98,7 +120,7 @@ func enregistrerProtocole(actif bool) error {
 	if err != nil {
 		return err
 	}
-	if err := reg("add", k, "/ve", "/d", "URL:Partage", "/f"); err != nil {
+	if err := reg("add", k, "/ve", "/d", "URL:TennoTransfert", "/f"); err != nil {
 		return err
 	}
 	if err := reg("add", k, "/v", "URL Protocol", "/d", "", "/f"); err != nil {
@@ -163,7 +185,7 @@ func ouvrirDossier(p string) error {
 // ouvrirFenetre affiche l'interface dans une fenêtre sans barre d'adresse.
 func ouvrirFenetre(url, dir string) error {
 	// Déjà affichée : on la ramène devant. La classe évite de prendre un dossier nommé « Partage ».
-	if h, _, _ := pFind.Call(uintptr(unsafe.Pointer(u16("Chrome_WidgetWin_1"))), uintptr(unsafe.Pointer(u16("Partage")))); h != 0 {
+	if h, _, _ := pFind.Call(uintptr(unsafe.Pointer(u16("Chrome_WidgetWin_1"))), uintptr(unsafe.Pointer(u16("TennoTransfert")))); h != 0 {
 		pShow.Call(h, 9)
 		pForeground.Call(h)
 		return nil
@@ -251,7 +273,7 @@ func iconeAction(action uintptr, titre, texte string) {
 	}
 	n := notifyIcon{Hwnd: syscall.Handle(h), ID: 1, Flags: 1 | 2 | 4, Rapp: msgIcone, Icon: icone}
 	n.Size = uint32(unsafe.Sizeof(n))
-	copier(n.Tip[:], "Partage")
+	copier(n.Tip[:], "TennoTransfert")
 	if texte != "" {
 		n.Flags |= 0x10
 		n.InfoFlags = 1
@@ -286,7 +308,7 @@ func boucleIcone(ouvrir, quitter func()) {
 			return 0
 		case m == msgIcone && uint32(l) == 0x0205: // clic droit
 			menu, _, _ := pCreateMenu.Call()
-			pAppendMenu.Call(menu, 0, 1, uintptr(unsafe.Pointer(u16("Ouvrir Partage"))))
+			pAppendMenu.Call(menu, 0, 1, uintptr(unsafe.Pointer(u16("Ouvrir TennoTransfert"))))
 			pAppendMenu.Call(menu, 0x800, 0, 0)
 			pAppendMenu.Call(menu, 0, 2, uintptr(unsafe.Pointer(u16("Quitter et arrêter les transferts"))))
 			var p point
@@ -314,7 +336,7 @@ func boucleIcone(ouvrir, quitter func()) {
 		r, _, _ := pDefProc.Call(uintptr(h), uintptr(m), w, l)
 		return r
 	})
-	nom := u16("PartageIcone")
+	nom := u16("TennoTransfertIcone")
 	c := wndClass{Proc: proc, Instance: syscall.Handle(inst), Nom: nom}
 	c.Size = uint32(unsafe.Sizeof(c))
 	pRegClass.Call(uintptr(unsafe.Pointer(&c)))

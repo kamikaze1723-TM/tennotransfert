@@ -81,7 +81,7 @@ func TestTransfert(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer servirDouble(ln, a.cert, a, a)()
-	p, err := a.partager(src, 0)
+	p, err := a.partager(src, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,5 +113,34 @@ func TestTransfert(t *testing.T) {
 	a.actionPartage(p.ID, "supprimer")
 	if _, err := b.apercu(context.Background(), lien); err == nil {
 		t.Error("lien encore valable après suppression")
+	}
+}
+
+func TestDepot(t *testing.T) {
+	d := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TENNO_ESSAI_EXPLORATEUR", d)
+	os.MkdirAll(filepath.Join(d, "jeu", "sous"), 0o755)
+	os.WriteFile(filepath.Join(d, "a.zip"), []byte("abc"), 0o644)
+	os.WriteFile(filepath.Join(d, "secret"), []byte("non"), 0o644)
+	i, _ := os.Stat(filepath.Join(d, "a.zip"))
+	m, err := nouveauMoteur(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.deposer([]depot{{Nom: "a.zip", Taille: 4, Modifie: i.ModTime().UnixMilli()}}) == nil ||
+		m.deposer([]depot{{Nom: "jeu", Dossier: true, Enfants: []string{"autre"}}}) == nil {
+		t.Error("mauvais élément accepté")
+	}
+	if err := m.deposer([]depot{{Nom: "jeu", Dossier: true, Enfants: []string{"sous"}}}); err != nil || m.partages[0].Nom != "jeu" {
+		t.Error(err)
+	}
+	if err := m.deposer([]depot{{Nom: "a.zip", Taille: 3, Modifie: i.ModTime().UnixMilli()}}); err != nil {
+		t.Fatal(err)
+	}
+	p := m.partages[0]
+	l, _, err := scanner(p.Chemin, p.Nom, p.Elements)
+	if err != nil || p.Nom != "a" || len(l.Fichiers) != 1 || l.Fichiers[0].Chemin != "a.zip" || len(l.Dossiers) != 0 {
+		t.Error("contenu inattendu", l, err)
 	}
 }

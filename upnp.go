@@ -171,7 +171,7 @@ func rediriger(base *url.URL, locale net.IP, ports []int) (int, string, func(), 
 	for _, p := range ports {
 		cible = fmt.Sprintf("<NewRemoteHost></NewRemoteHost><NewExternalPort>%d</NewExternalPort><NewProtocol>TCP</NewProtocol>", p)
 		_, err = soap(ctrl, s.Type, "AddPortMapping", cible+fmt.Sprintf(
-			"<NewInternalPort>%d</NewInternalPort><NewInternalClient>%s</NewInternalClient><NewEnabled>1</NewEnabled><NewPortMappingDescription>Partage</NewPortMappingDescription><NewLeaseDuration>0</NewLeaseDuration>",
+			"<NewInternalPort>%d</NewInternalPort><NewInternalClient>%s</NewInternalClient><NewEnabled>1</NewEnabled><NewPortMappingDescription>TennoTransfert</NewPortMappingDescription><NewLeaseDuration>0</NewLeaseDuration>",
 			p, locale))
 		if err == nil {
 			port = p

@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const version = "3.0.0"
+const version = "3.1.0"
 
 // Config : les réglages modifiables dans l'onglet Connexion.
 type Config struct {
@@ -37,7 +37,7 @@ type Config struct {
 	Demarrage     bool   `json:"demarrage"`
 	AntiVeille    bool   `json:"antiVeille"`
 	Notifications bool   `json:"notifications"`
-	LiensApp      bool   `json:"liensApp"` // ouvrir les liens partage://
+	LiensApp      bool   `json:"liensApp"` // ouvrir les liens tennotransfert://
 }
 
 func (c Config) verifier() error {
@@ -120,7 +120,7 @@ func identite(dir string) (tls.Certificate, error) {
 		return tls.Certificate{}, err
 	}
 	t := &x509.Certificate{
-		SerialNumber: serie, Subject: pkix.Name{CommonName: "Partage"},
+		SerialNumber: serie, Subject: pkix.Name{CommonName: "TennoTransfert"},
 		NotBefore: time.Now().Add(-24 * time.Hour), NotAfter: time.Now().AddDate(10, 0, 0),
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		DNSNames: []string{"localhost"},

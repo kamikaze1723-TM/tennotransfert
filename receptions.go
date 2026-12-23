@@ -19,7 +19,7 @@ import (
 
 const (
 	tailleBloc = 32 << 20
-	suffixe    = ".partage-partiel"
+	suffixe    = ".partage-partiel" // nom d'origine gardé : les réceptions entamées reprennent
 
 	enCours   = "encours"
 	enAttente = "attente" // l'expéditeur ne répond pas, on réessaie tout seul
@@ -53,11 +53,19 @@ type source struct {
 	web  *http.Client
 }
 
+// versHTTP accepte aussi les liens de l'application (et ceux de l'ancien nom).
+func versHTTP(lien string) string {
+	for _, p := range []string{"tennotransfert://", "partage://"} {
+		if s, ok := strings.CutPrefix(lien, p); ok {
+			return "http://" + s
+		}
+	}
+	return lien
+}
+
 func analyserLien(lien string, conns int) (*source, error) {
 	lien = strings.TrimSpace(lien)
-	if s, ok := strings.CutPrefix(lien, "partage://"); ok {
-		lien = "http://" + s
-	}
+	lien = versHTTP(lien)
 	u, err := url.Parse(lien)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return nil, definitif{errors.New("ce n'est pas un lien de partage")}
@@ -165,6 +173,10 @@ func message(err error) string {
 	if errors.As(err, &ue) {
 		if ue.Timeout() {
 			return "l'expéditeur ne répond pas"
+		}
+		var ce *tls.CertificateVerificationError
+		if errors.As(err, &ce) {
+			return "lien incomplet, ou certificat de l'expéditeur invalide"
 		}
 		return "l'expéditeur est injoignable"
 	}

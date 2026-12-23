@@ -30,6 +30,6 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o partage.exe .
-          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o partage-linux-amd64 .
-          gh release create "$GITHUB_REF_NAME" partage.exe partage-linux-amd64 --generate-notes
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o TennoTransfert.exe .
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o tennotransfert-linux-amd64 .
+          gh release create "$GITHUB_REF_NAME" TennoTransfert.exe tennotransfert-linux-amd64 --generate-notes

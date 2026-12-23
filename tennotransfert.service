@@ -1,0 +1,20 @@
+# Sans Docker : copie « tennotransfert » dans /usr/local/bin, ce fichier dans /etc/systemd/system, puis
+#   useradd -r tennotransfert && mkdir -p /srv/tennotransfert && chown tennotransfert /srv/tennotransfert
+#   systemctl enable --now tennotransfert && journalctl -u tennotransfert     (affiche le mot de passe)
+[Unit]
+Description=TennoTransfert
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=tennotransfert
+Environment=TENNO_RACINE=/srv/tennotransfert TENNO_DONNEES=/var/lib/tennotransfert TENNO_ADMIN=127.0.0.1:8444
+StateDirectory=tennotransfert
+ExecStart=/usr/local/bin/tennotransfert serveur
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/srv/tennotransfert
+
+[Install]
+WantedBy=multi-user.target

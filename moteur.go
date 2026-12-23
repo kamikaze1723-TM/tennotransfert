@@ -108,7 +108,7 @@ func (m *Moteur) regler(c Config) error {
 		}
 		if c.LiensApp != av.LiensApp {
 			if err := enregistrerProtocole(c.LiensApp); err != nil {
-				return fmt.Errorf("liens partage:// : %w", err)
+				return fmt.Errorf("liens tennotransfert:// : %w", err)
 			}
 		}
 	}

@@ -1,12 +1,12 @@
 services:
-  partage:
+  tennotransfert:
     build: .
     # Une fois l'image poussée sur GitHub, remplace « build: . » par :
-    # image: ghcr.io/TON-COMPTE/partage:latest
+    # image: ghcr.io/TON-COMPTE/tennotransfert:latest
     restart: unless-stopped
     environment:
-      PARTAGE_MOT_DE_PASSE: ${PARTAGE_MOT_DE_PASSE:?crée un fichier .env avec PARTAGE_MOT_DE_PASSE=...}
-      PARTAGE_ADRESSE: ${PARTAGE_ADRESSE:-}      # IP ou domaine du serveur ; vide = détecté
+      TENNO_MOT_DE_PASSE: ${TENNO_MOT_DE_PASSE:?crée un fichier .env avec TENNO_MOT_DE_PASSE=...}
+      TENNO_ADRESSE: ${TENNO_ADRESSE:-}      # IP ou domaine du serveur ; vide = détecté
     ports:
       - "8443:8443"               # liens envoyés à tes potes
       - "127.0.0.1:8444:8444"     # administration, voir le README pour y accéder

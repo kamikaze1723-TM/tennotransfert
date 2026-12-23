@@ -1,19 +1,20 @@
 <!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Dossier partagé</title>
+<title>TennoTransfert</title>
 <style>
-:root{--fond:#171d38;--leve:#232d57;--trait:#36417a;--texte:#eef1fc;--doux:#aeb8dc;--action:#93b1ff;--recu:#79e2bd;--vol:#ffc65c;--alerte:#ff9d8f;color-scheme:dark}
+:root{--fond:#0f1624;--carte:#172230;--leve:#223141;--trait:#2c3d4e;--texte:#eef4f8;--doux:#9db0c0;--action:#1d7ba3;--lien:#6cc7ee;--recu:#33b979;--vol:#e0a83a;--alerte:#ff9a8c;color-scheme:dark}
 *{box-sizing:border-box}body{margin:0;background:var(--fond);color:var(--texte);font:16px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
-main{max-width:720px;margin:0 auto;padding:max(32px,12vh) 20px 48px}
-h1{font-family:Bahnschrift,"DIN Alternate","Segoe UI Semibold",system-ui,sans-serif;font-weight:600;font-size:34px;line-height:1.15;margin:0 0 6px;overflow-wrap:anywhere}p{margin:0 0 16px;max-width:62ch}.doux{color:var(--doux)}
-button,a.b{display:inline-block;font-family:inherit;font-weight:600;font-size:15px;line-height:1.2;padding:12px 18px;border-radius:6px;border:1px solid var(--action);background:var(--action);color:#0f1429;cursor:pointer;text-decoration:none}
-button.s,a.s{background:var(--leve);border-color:var(--trait);color:var(--texte)}button:disabled{opacity:.5;cursor:default}:focus-visible{outline:2px solid #fff;outline-offset:2px}
-.r{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0}canvas{display:block;width:100%;height:72px;margin:24px 0 10px}
+main{max-width:760px;margin:0 auto;padding:max(24px,9vh) 18px 48px}main>section{background:var(--carte);border:1px solid var(--trait);border-radius:10px;padding:26px}.marque{display:flex;gap:12px;align-items:center;margin-bottom:20px;font-size:17px;font-weight:600}.marque img{width:38px;height:38px}
+h1{font-weight:600;font-size:27px;line-height:1.15;margin:0 0 6px;overflow-wrap:anywhere}p{margin:0 0 16px;max-width:62ch}.doux{color:var(--doux)}
+button,a.b{display:inline-block;font-family:inherit;font-weight:600;font-size:15px;line-height:1.2;padding:12px 18px;border-radius:6px;border:1px solid var(--action);background:var(--action);color:#fff;cursor:pointer;text-decoration:none}
+button.s,a.s{background:var(--leve);border-color:var(--trait);color:var(--texte)}button:disabled{opacity:.5;cursor:default}:focus-visible{outline:2px solid var(--lien);outline-offset:2px}
+.r{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0}canvas{display:block;width:100%;height:112px;margin:24px 0 10px}
 #info{display:flex;justify-content:space-between;gap:4px 16px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
 details{border-top:1px solid var(--trait);padding-top:18px;margin-top:28px}summary{cursor:pointer}details>*:not(summary){margin-top:12px}
 #err{color:var(--alerte);overflow-wrap:anywhere;white-space:pre-line}[hidden]{display:none!important}
-</style></head><body><main>
-<section id="intro" hidden><h1>On t'a partagé un dossier</h1>
+</style>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23133a52'/%3E%3Cpath d='M7 12h17l-5-5M25 20H8l5 5' fill='none' stroke='%235cc3ee' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"></head><body><main><div class="marque"><img alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23133a52'/%3E%3Cpath d='M7 12h17l-5-5M25 20H8l5 5' fill='none' stroke='%235cc3ee' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">TennoTransfert</div>
+<section id="intro" hidden><h1>On t'a partagé des fichiers</h1>
 <p class="doux">Il arrive directement de l'ordinateur de l'expéditeur, sans zip.</p>
 <p>Au clic, ton navigateur va dire que la connexion n'est pas privée. C'est attendu : le serveur est un PC perso, son certificat n'est pas signé par une autorité. Clique sur <b>Paramètres avancés</b>, puis <b>Continuer vers le site</b>.</p>
 <a class="b" id="go">Continuer</a></section>
@@ -36,13 +37,13 @@ let L,dest,cases,encours=false,fait=0,recus=0;
 addEventListener('beforeunload',e=>{if(encours)e.preventDefault()});
 addEventListener('hashchange',()=>location.reload());
 
-// Carte du dossier : 60 x 4 cases, chacune une part égale du dossier.
+// Carte du dossier : 40 x 6 cases, chacune une part égale du dossier.
 const css=getComputedStyle(document.documentElement),coul=n=>css.getPropertyValue('--'+n).trim();
 const part=()=>Math.max(1,Math.ceil(L.total/240));
 function noter(debut,n){const t=part(),s=Math.sign(n);n=Math.abs(n);while(n>0){const i=Math.floor(debut/t);if(i>239)return;const k=Math.min(n,(i+1)*t-debut);cases[i]+=s*k;debut+=k;n-=k}}
 const annoncer=()=>{const t=part();let c='';for(let i=0;i<240;i++){const m=Math.min(t,L.total-i*t),n=cases[i];c+=m<=0?'-':n>=m?9:n<=0?0:1+Math.floor(n*8/m)}fetch(base+'avancement?fait='+fait+'&carte='+c).catch(()=>{})};
-function dessiner(){const cv=$('bar'),r=devicePixelRatio||1,W=cv.clientWidth,H=72,g=2,w=(W-g*59)/60,k=(H-g*3)/4,x=cv.getContext('2d');cv.width=W*r;cv.height=H*r;x.scale(r,r);const t=part();
-  for(let i=0;i<240;i++){const m=Math.min(t,L.total-i*t);if(m<=0)break;const f=Math.min(1,cases[i]/m),X=Math.round(i%60*(w+g)*r)/r,Y=(i/60|0)*(k+g);x.fillStyle=coul(f==1?'recu':'leve');x.fillRect(X,Y,w,k);if(f>0&&f<1){x.fillStyle=coul('vol');x.fillRect(X,Y+k-Math.max(2,k*f),w,Math.max(2,k*f))}}
+function dessiner(){const cv=$('bar'),r=devicePixelRatio||1,W=cv.clientWidth,H=112,g=3,w=(W-g*39)/40,k=(H-g*5)/6,x=cv.getContext('2d');cv.width=W*r;cv.height=H*r;x.scale(r,r);const t=part();
+  for(let i=0;i<240;i++){const m=Math.min(t,L.total-i*t);if(m<=0)break;const f=Math.min(1,cases[i]/m),X=Math.round(i%40*(w+g)*r)/r,Y=(i/40|0)*(k+g);x.fillStyle=coul(f==1?'recu':'leve');x.fillRect(X,Y,w,k);if(f>0&&f<1){x.fillStyle=coul('vol');x.fillRect(X,Y+k-Math.max(2,k*f),w,Math.max(2,k*f))}}
   cv.setAttribute('aria-label',Math.floor(L.total?fait/L.total*100:100)+' % reçu')}
 
 async function init(){
@@ -52,7 +53,7 @@ async function init(){
   catch{$('nom').textContent='Lien indisponible';$('desc').textContent='Le partage est terminé, ou le lien est incomplet. Demande-en un nouveau.';$('nav').hidden=true;return}
   document.title=$('nom').textContent=L.nom;
   $('desc').textContent=L.fichiers.length.toLocaleString('fr')+' fichiers, '+oct(L.total);
-  if(L.exe&&/Windows/.test(navigator.userAgent)){$('alt').hidden=false;$('exe').href=base+'partage.exe';$('app2').href='partage://'+location.host+'/'+location.hash}
+  if(L.exe&&/Windows/.test(navigator.userAgent)){$('alt').hidden=false;$('exe').href=base+'tennotransfert.exe';$('app2').href='tennotransfert://'+location.host+'/'+location.hash}
   if(!window.showDirectoryPicker){$('nav').hidden=true;$('non').hidden=false;if(navigator.brave)$('non').innerHTML='Brave bloque l\'enregistrement d\'un dossier complet. Ouvre ce lien dans <b>Chrome ou Edge</b>, ou utilise l\'application ci-dessous. Tu peux aussi activer <b>brave://flags/#file-system-access-api</b> puis relancer Brave.';$('alt').open=true}
 }
 $('cp').onclick=async()=>{try{await navigator.clipboard.writeText('https://'+location.host+'/'+location.hash);$('cp').textContent='Lien copié'}catch{$('err').textContent="Copie le lien depuis la barre d'adresse."}};

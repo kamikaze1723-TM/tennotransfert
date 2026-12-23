@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -19,6 +20,8 @@ var pasIci = errors.New("disponible seulement sous Windows")
 
 func demarrageAuto(bool) error        { return pasIci }
 func enregistrerProtocole(bool) error { return nil }
+func oublierAncienNom()               {}
+func fenetresExplorateur() []string   { return filepath.SplitList(os.Getenv("TENNO_ESSAI_EXPLORATEUR")) }
 func antiVeille(bool)                 {}
 func notifier(_, _ string)            {}
 func boucleIcone(_, _ func())         {}

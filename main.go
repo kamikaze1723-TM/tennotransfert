@@ -1,9 +1,9 @@
-// Partage : envoie un dossier complet, sans compression, par un simple lien.
+// TennoTransfert : envoie un dossier complet, sans compression, par un simple lien.
 //
-//	partage                      l'application (interface + tâche de fond)
-//	partage --fond               pareil, sans ouvrir la fenêtre
-//	partage <dossier ou lien>    ouvre l'application sur ce dossier ou ce lien
-//	partage serveur              version sans écran, administrée par le web
+//	tennotransfert                      l'application (interface + tâche de fond)
+//	tennotransfert --fond               pareil, sans ouvrir la fenêtre
+//	tennotransfert <dossier ou lien>    ouvre l'application sur ce dossier ou ce lien
+//	tennotransfert serveur              version sans écran, administrée par le web
 package main
 
 import (
@@ -81,22 +81,61 @@ func nomCookie(hote string) string {
 	return "partage_" + p
 }
 
+// reprendreAncien récupère les réglages, liens et réceptions de l'application
+// quand elle s'appelait « Partage ». L'ancienne est d'abord fermée si elle tourne.
+func reprendreAncien(dir string) bool {
+	vieux := filepath.Join(filepath.Dir(dir), "Partage")
+	if _, err := os.Stat(filepath.Join(dir, "etat.json")); err == nil {
+		return false
+	}
+	if _, err := os.Stat(filepath.Join(vieux, "etat.json")); err != nil {
+		return false
+	}
+	fi := filepath.Join(vieux, "instance.json")
+	if b, err := os.ReadFile(fi); err == nil {
+		var i instance
+		if json.Unmarshal(b, &i) == nil && i.appeler("quitter", struct{}{}) == nil {
+			for range 100 {
+				if _, err := os.Stat(fi); err != nil {
+					break
+				}
+				time.Sleep(200 * time.Millisecond)
+			}
+		}
+	}
+	if os.MkdirAll(dir, 0o700) != nil {
+		return false
+	}
+	// etat.json en dernier : sa présence marque une reprise complète.
+	for _, n := range []string{"cle.pem", "certificat.pem", "etat.json"} {
+		b, err := os.ReadFile(filepath.Join(vieux, n))
+		if err != nil || ecrireAtomique(filepath.Join(dir, n), b) != nil {
+			return false
+		}
+	}
+	return true
+}
+
 func bureau(arg string) error {
-	dir := os.Getenv("PARTAGE_DONNEES")
+	dir := os.Getenv("TENNO_DONNEES")
 	if dir == "" {
 		c, err := os.UserConfigDir()
 		if err != nil {
 			return err
 		}
-		dir = filepath.Join(c, "Partage")
+		dir = filepath.Join(c, "TennoTransfert")
 	}
+	reprise := reprendreAncien(dir)
 	fond := arg == "--fond"
 	demande := map[string]string{}
 	if strings.Contains(arg, "://") {
-		demande["lien"] = strings.Replace(arg, "partage://", "http://", 1)
+		demande["lien"] = versHTTP(arg)
 	} else if arg != "" && !fond {
 		if p, err := filepath.Abs(strings.Trim(arg, `"`)); err == nil {
 			demande["chemin"] = p
+			if i, err := os.Stat(p); err == nil && !i.IsDir() {
+				demande["chemin"], demande["nom"] = filepath.Dir(p), filepath.Base(p)
+			}
 		}
 	}
 
@@ -146,9 +185,17 @@ func bureau(arg string) error {
 	go (&http.Server{Handler: a, ReadHeaderTimeout: 10 * time.Second}).Serve(ln)
 	m.notifier = notifier
 	m.demarrer()
+	if reprise {
+		oublierAncienNom()
+		if m.cfg.Demarrage {
+			if err := demarrageAuto(true); err != nil {
+				log.Println("démarrage automatique :", err)
+			}
+		}
+	}
 	if m.cfg.LiensApp {
 		if err := enregistrerProtocole(true); err != nil {
-			log.Println("liens partage:// :", err)
+			log.Println("liens tennotransfert:// :", err)
 		}
 	}
 	ouvrir := func() {
@@ -180,19 +227,19 @@ func oui(cle string) bool {
 }
 
 func serveur() error {
-	racine, err := filepath.Abs(env("PARTAGE_RACINE", "/data"))
+	racine, err := filepath.Abs(env("TENNO_RACINE", "/data"))
 	if err != nil {
 		return err
 	}
 	if racine, err = filepath.EvalSymlinks(racine); err != nil {
-		return fmt.Errorf("le dossier des fichiers (PARTAGE_RACINE) est inaccessible : %w", err)
+		return fmt.Errorf("le dossier des fichiers (TENNO_RACINE) est inaccessible : %w", err)
 	}
-	dir, err := filepath.Abs(env("PARTAGE_DONNEES", "/config"))
+	dir, err := filepath.Abs(env("TENNO_DONNEES", "/config"))
 	if err != nil {
 		return err
 	}
 	if rel, err := filepath.Rel(racine, dir); err == nil && filepath.IsLocal(rel) {
-		return fmt.Errorf("PARTAGE_DONNEES (%s) ne doit pas être dans PARTAGE_RACINE : tes clés seraient partageables", dir)
+		return fmt.Errorf("TENNO_DONNEES (%s) ne doit pas être dans TENNO_RACINE : tes clés seraient partageables", dir)
 	}
 	_, e := os.Stat(filepath.Join(dir, "etat.json"))
 	premier := os.IsNotExist(e)
@@ -200,26 +247,26 @@ func serveur() error {
 	if err != nil {
 		return err
 	}
-	m.racine, m.proxy = racine, oui("PARTAGE_PROXY")
+	m.racine, m.proxy = racine, oui("TENNO_PROXY")
 	if premier {
 		m.cfg.Reception, m.cfg.UPnP, m.cfg.PortAuto, m.cfg.Demarrage, m.cfg.LiensApp = racine, false, false, false, false
 	}
 	// Les variables d'environnement l'emportent sur les réglages enregistrés.
-	for k, d := range map[string]*int{"PARTAGE_PORT": &m.cfg.Port, "PARTAGE_PORT_PUBLIC": &m.cfg.PortPublic} {
+	for k, d := range map[string]*int{"TENNO_PORT": &m.cfg.Port, "TENNO_PORT_PUBLIC": &m.cfg.PortPublic} {
 		if v := os.Getenv(k); v != "" {
 			if *d, err = strconv.Atoi(v); err != nil {
 				return fmt.Errorf("%s doit être un nombre", k)
 			}
 		}
 	}
-	m.cfg.Adresse = strings.TrimSuffix(env("PARTAGE_ADRESSE", m.cfg.Adresse), "/")
-	m.cfg.Cert, m.cfg.Cle = env("PARTAGE_CERT", m.cfg.Cert), env("PARTAGE_CLE", m.cfg.Cle)
+	m.cfg.Adresse = strings.TrimSuffix(env("TENNO_ADRESSE", m.cfg.Adresse), "/")
+	m.cfg.Cert, m.cfg.Cle = env("TENNO_CERT", m.cfg.Cert), env("TENNO_CLE", m.cfg.Cle)
 	if err := m.cfg.verifier(); err != nil {
 		return err
 	}
-	if v := os.Getenv("PARTAGE_MOT_DE_PASSE"); v != "" {
+	if v := os.Getenv("TENNO_MOT_DE_PASSE"); v != "" {
 		if len(v) < 10 {
-			return fmt.Errorf("PARTAGE_MOT_DE_PASSE doit faire au moins 10 caractères")
+			return fmt.Errorf("TENNO_MOT_DE_PASSE doit faire au moins 10 caractères")
 		}
 		if !verifierMDP(m.mdp, v) {
 			m.mdp = hacher(v)
@@ -231,7 +278,7 @@ func serveur() error {
 	}
 	m.sauver()
 
-	adresse := env("PARTAGE_ADMIN", ":8444")
+	adresse := env("TENNO_ADMIN", ":8444")
 	ln, err := net.Listen("tcp", adresse)
 	if err != nil {
 		return err
@@ -245,7 +292,7 @@ func serveur() error {
 	}
 	servirDouble(ln, m.certificat(m.cfg), enClair, a)
 	m.demarrer()
-	fmt.Printf("\n  Partage %s\n  Fichiers       : %s\n  Partage public : port %d\n  Administration : https://<ton-serveur>%s\n\n", version, racine, m.cfg.Port, adresse[strings.LastIndex(adresse, ":"):])
+	fmt.Printf("\n  TennoTransfert %s\n  Fichiers       : %s\n  Partage public : port %d\n  Administration : https://<ton-serveur>%s\n\n", version, racine, m.cfg.Port, adresse[strings.LastIndex(adresse, ":"):])
 	<-signaux()
 	m.arreter()
 	return nil
