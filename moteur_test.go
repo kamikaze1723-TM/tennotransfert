@@ -81,7 +81,7 @@ func TestTransfert(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer servirDouble(ln, func() tls.Certificate { return a.cert }, a, a)()
+	defer servirDouble(ln, a.choisirCertificat(func() tls.Certificate { return a.cert }), a, a)()
 	p, err := a.partager(src, nil, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -165,5 +165,44 @@ func TestDepot(t *testing.T) {
 	l, _, err := scanner(p.Chemin, p.Nom, p.Elements)
 	if err != nil || p.Nom != "a" || len(l.Fichiers) != 1 || l.Fichiers[0].Chemin != "a.zip" || len(l.Dossiers) != 0 {
 		t.Error("contenu inattendu", l, err)
+	}
+}
+
+// Un dossier déjà pris par le navigateur, sans ses .dll : l'application ne prend que le reste.
+func TestCompleterNavigateur(t *testing.T) {
+	src, dst := filepath.Join(t.TempDir(), "jeu"), t.TempDir()
+	os.MkdirAll(src, 0o755)
+	os.MkdirAll(filepath.Join(dst, "jeu"), 0o755)
+	os.WriteFile(filepath.Join(src, "gros.pak"), make([]byte, 5e6), 0o644)
+	os.WriteFile(filepath.Join(src, "vieux.txt"), []byte("neuf"), 0o644)
+	os.WriteFile(filepath.Join(src, "a.dll"), []byte("dll"), 0o644)
+	hier := time.Now().Add(-24 * time.Hour)
+	for _, n := range []string{"gros.pak", "vieux.txt", "a.dll"} {
+		os.Chtimes(filepath.Join(src, n), hier, hier)
+	}
+	os.WriteFile(filepath.Join(dst, "jeu", "gros.pak"), make([]byte, 5e6), 0o644)
+	os.WriteFile(filepath.Join(dst, "jeu", "vieux.txt"), []byte("test"), 0o644)
+	os.Chtimes(filepath.Join(dst, "jeu", "vieux.txt"), hier.Add(-time.Hour), hier.Add(-time.Hour))
+	a, _ := nouveauMoteur(t.TempDir())
+	b, _ := nouveauMoteur(t.TempDir())
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer servirDouble(ln, a.choisirCertificat(func() tls.Certificate { return a.cert }), a, a)()
+	p, err := a.partager(src, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := b.recevoir(context.Background(), a.lienVers(p, "127.0.0.1", ln.Addr().(*net.TCPAddr).Port), dst, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-r.fini
+	if n := r.octets.total.Load(); r.Etat != termine || n != 7 {
+		t.Fatal(r.Etat, r.Erreur, n, "octets reçus au lieu de 7")
+	}
+	if x, _ := os.ReadFile(filepath.Join(dst, "jeu", "vieux.txt")); string(x) != "neuf" {
+		t.Error("ancienne version gardée")
 	}
 }

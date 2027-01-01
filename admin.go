@@ -251,6 +251,7 @@ type vuePartage struct {
 	*Partage
 	Lien      string        `json:"lien"`
 	Local     string        `json:"lienLocal"`
+	Direct    string        `json:"lienDirect"` // de secours, sans le nom de domaine
 	Analyse   bool          `json:"analyse"`
 	Erreur    string        `json:"erreur"`
 	Ignores   int           `json:"ignores"`
@@ -275,7 +276,7 @@ func (a *Admin) etat() json.RawMessage {
 	ps := []vuePartage{}
 	var montant, descendant float64
 	for _, p := range m.partages {
-		v := vuePartage{Partage: p, Lien: m.lien(p), Analyse: p.analyse, Erreur: p.erreur, Ignores: p.ignores, Sensibles: p.sensibles,
+		v := vuePartage{Partage: p, Lien: m.lien(p), Direct: m.lienDirect(p), Analyse: p.analyse, Erreur: p.erreur, Ignores: p.ignores, Sensibles: p.sensibles,
 			Total: p.total, Nb: p.nb, Fini: p.expire(), Visiteurs: []vueVisiteur{}}
 		if m.bureau && m.reseau.Port != 0 && m.reseau.Locale != "" {
 			v.Local = m.lienVers(p, m.reseau.Locale, m.reseau.Port)
@@ -312,9 +313,19 @@ func (a *Admin) etat() json.RawMessage {
 	ouvrir := a.aOuvrir
 	a.aOuvrir = nil
 	a.mu.Unlock()
-	b, _ := json.Marshal(map[string]any{"version": version, "bureau": m.bureau, "windows": estWindows, "partages": ps, "receptions": rs, "reglages": m.cfg,
-		"reseau": m.reseau, "montant": montant, "descendant": descendant, "racine": m.racine, "ouvrir": ouvrir})
+	b, _ := json.Marshal(map[string]any{"version": version, "bureau": m.bureau, "windows": estWindows, "icone": iconeAffichee(), "partages": ps, "receptions": rs, "reglages": m.cfg,
+		"reseau": m.reseau, "domaine": m.domaine, "montant": montant, "descendant": descendant, "racine": m.racine, "ouvrir": ouvrir})
 	return b
+}
+
+func nomDisque(p string) string {
+	if p == "/" {
+		return "Système"
+	}
+	if !estWindows {
+		return filepath.Base(p)
+	}
+	return "Disque " + p
 }
 
 type entree struct {
@@ -327,16 +338,12 @@ func (a *Admin) parcourir(p string) (any, error) {
 	if a.m.racine != "" {
 		rac = append(rac, entree{"Données", a.m.racine})
 	} else {
+		rac = append(rac, dossiersPerso()...)
 		if h, err := os.UserHomeDir(); err == nil {
-			for _, d := range [][2]string{{"Desktop", "Bureau"}, {"Downloads", "Téléchargements"}, {"Documents", "Documents"}, {"Videos", "Vidéos"}} {
-				if i, err := os.Stat(filepath.Join(h, d[0])); err == nil && i.IsDir() {
-					rac = append(rac, entree{d[1], filepath.Join(h, d[0])})
-				}
-			}
 			rac = append(rac, entree{"Dossier personnel", h})
 		}
 		for _, l := range lecteurs() {
-			rac = append(rac, entree{"Disque " + l, l})
+			rac = append(rac, entree{nomDisque(l), l})
 		}
 	}
 	if p == "" {
@@ -348,7 +355,7 @@ func (a *Admin) parcourir(p string) (any, error) {
 	}
 	es, err := os.ReadDir(p)
 	if err != nil {
-		return nil, errors.New("Windows refuse l'accès à ce dossier")
+		return nil, errors.New("accès refusé à ce dossier")
 	}
 	ds := []entree{}
 	nf := 0

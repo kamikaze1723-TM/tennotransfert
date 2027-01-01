@@ -13,4 +13,5 @@ USER 1000:1000
 ENV TENNO_ADMIN=:8444
 VOLUME ["/data", "/config"]
 EXPOSE 8443 8444
-ENTRYPOINT ["/app/tennotransfert", "serveur"]
+ENTRYPOINT ["/app/tennotransfert"]
+CMD ["serveur"]

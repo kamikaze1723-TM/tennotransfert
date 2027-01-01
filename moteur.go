@@ -34,7 +34,11 @@ type Moteur struct {
 	recep      limiteur
 	reseau     Reseau
 	relance    chan struct{}
-	notifier   func(titre, texte string)
+
+	domaine        Domaine
+	certDomaine    atomic.Pointer[tls.Certificate]
+	relanceDomaine chan struct{}
+	notifier       func(titre, texte string)
 }
 
 func nouveauMoteur(dir string) (*Moteur, error) {
@@ -50,7 +54,7 @@ func nouveauMoteur(dir string) (*Moteur, error) {
 		return nil, err
 	}
 	return &Moteur{dir: dir, cfg: e.Config, mdp: e.MotDePasse, partages: e.Partages, receptions: e.Receptions,
-		cert: c, relance: make(chan struct{}, 1), notifier: func(string, string) {}}, nil
+		cert: c, relance: make(chan struct{}, 1), relanceDomaine: make(chan struct{}, 1), notifier: func(string, string) {}}, nil
 }
 
 func (m *Moteur) demarrer() {
@@ -67,6 +71,7 @@ func (m *Moteur) demarrer() {
 	}
 	m.mu.Unlock()
 	go m.boucleReseau()
+	go m.boucleDomaine()
 	go m.mesurer()
 }
 
@@ -89,6 +94,7 @@ func (m *Moteur) appliquerLimites() {
 func (m *Moteur) regler(c Config) error {
 	c.Adresse = strings.TrimSuffix(strings.TrimSpace(c.Adresse), "/")
 	c.Cert, c.Cle = strings.TrimSpace(c.Cert), strings.TrimSpace(c.Cle)
+	c.Service = nettoyerService(c.Service)
 	if err := c.verifier(); err != nil {
 		return err
 	}
@@ -105,7 +111,7 @@ func (m *Moteur) regler(c Config) error {
 	if m.bureau {
 		if c.Demarrage != av.Demarrage {
 			if err := demarrageAuto(c.Demarrage); err != nil {
-				return fmt.Errorf("démarrage avec Windows : %w", err)
+				return fmt.Errorf("démarrage automatique : %w", err)
 			}
 		}
 		if c.LiensApp != av.LiensApp {

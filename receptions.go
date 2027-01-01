@@ -54,6 +54,12 @@ type definitif struct{ error }
 type source struct {
 	base string
 	web  *http.Client
+	tls  *tls.Config
+	// Applique aussi à l'annuaire l'interdiction des adresses internes.
+	reseau *net.Dialer
+
+	// Lien par nom de domaine : base est inconnue jusqu'à localiser().
+	annuaire, code, jeton, empreinte string
 }
 
 // versHTTP accepte aussi les liens de l'application (et ceux de l'ancien nom).
@@ -73,6 +79,14 @@ func adresseInterne(ip net.IP) bool {
 		ip.IsLinkLocalUnicast() || partagee.Contains(ip)
 }
 
+func refuserInterne(_, adresse string, _ syscall.RawConn) error {
+	h, _, _ := net.SplitHostPort(adresse)
+	if ip := net.ParseIP(h); ip == nil || adresseInterne(ip) {
+		return definitif{errors.New("ce lien pointe vers une adresse interne, refusée sur un serveur (TENNO_RESEAU_LOCAL=1 pour l'autoriser)")}
+	}
+	return nil
+}
+
 // sansPrive refuse les adresses internes, vérifiées après la résolution du nom.
 func analyserLien(lien string, conns int, sansPrive bool) (*source, error) {
 	lien = strings.TrimSpace(lien)
@@ -82,6 +96,13 @@ func analyserLien(lien string, conns int, sansPrive bool) (*source, error) {
 		return nil, definitif{errors.New("ce n'est pas un lien de partage")}
 	}
 	jeton, emp, _ := strings.Cut(u.Fragment, ".")
+	code := ""
+	if x := strings.Split(u.Fragment, "~"); len(x) > 1 {
+		jeton, code, emp = x[0], x[1], strings.Join(x[2:], "")
+		if code == "" || len(emp) != 32 {
+			jeton = ""
+		}
+	}
 	if jeton == "" {
 		return nil, definitif{errors.New("lien incomplet : copie-le en entier, avec ce qui suit le #")}
 	}
@@ -98,15 +119,13 @@ func analyserLien(lien string, conns int, sansPrive bool) (*source, error) {
 	}
 	d := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
 	if sansPrive {
-		d.Control = func(_, adresse string, _ syscall.RawConn) error {
-			h, _, _ := net.SplitHostPort(adresse)
-			if ip := net.ParseIP(h); ip == nil || adresseInterne(ip) {
-				return definitif{errors.New("ce lien pointe vers une adresse interne, refusée sur un serveur (TENNO_RESEAU_LOCAL=1 pour l'autoriser)")}
-			}
-			return nil
-		}
+		d.Control = refuserInterne
 	}
-	return &source{"https://" + u.Host + "/" + url.PathEscape(jeton) + "/", &http.Client{Transport: &http.Transport{
+	base := ""
+	if code == "" {
+		base = "https://" + u.Host + "/" + url.PathEscape(jeton) + "/"
+	}
+	return &source{annuaire: u.Host, code: code, jeton: jeton, empreinte: emp, tls: t, reseau: d, base: base, web: &http.Client{Transport: &http.Transport{
 		DialContext: d.DialContext, MaxIdleConnsPerHost: conns, ResponseHeaderTimeout: 30 * time.Second, TLSHandshakeTimeout: 15 * time.Second,
 		IdleConnTimeout: time.Minute, ReadBufferSize: 256 << 10, TLSClientConfig: t,
 		// HTTP/2 désactivé : plusieurs connexions TCP vont plus vite qu'une seule.
@@ -129,6 +148,9 @@ func refus2(r *http.Response) error {
 func (s *source) liste(ctx context.Context) (*liste, error) {
 	ctx, fin := context.WithTimeout(ctx, 2*time.Minute)
 	defer fin()
+	if err := s.localiser(ctx); err != nil {
+		return nil, err
+	}
 	req, err := http.NewRequestWithContext(ctx, "GET", s.base+"liste", nil)
 	if err != nil {
 		return nil, definitif{err}
@@ -156,7 +178,10 @@ func (s *source) liste(ctx context.Context) (*liste, error) {
 	vus := make(map[string]bool, len(l.Fichiers))
 	for i := range l.Fichiers {
 		f := &l.Fichiers[i]
-		k := strings.ToLower(f.Chemin) // Windows ne distingue pas les majuscules
+		k := f.Chemin
+		if estWindows { // qui ne distingue pas les majuscules
+			k = strings.ToLower(k)
+		}
 		if !nomSur(f.Chemin) || f.Taille < 0 || strings.Contains(f.Chemin, suffixe) || vus[k] {
 			return nil, definitif{fmt.Errorf("nom de fichier refusé : %q", f.Chemin)}
 		}
@@ -184,6 +209,8 @@ func (s *source) annoncer(c *carte) {
 		r.Body.Close()
 	}
 }
+
+func memeChemin(a, b string) bool { return a == b || estWindows && strings.EqualFold(a, b) }
 
 func nomSur(p string) bool {
 	return p != "" && p != "." && !strings.Contains(p, `\`) && filepath.IsLocal(filepath.FromSlash(p))
@@ -234,7 +261,7 @@ func (m *Moteur) recevoir(ctx context.Context, lien, dest string, fusion bool) (
 		Cree: time.Now().Unix(), Total: l.Total, Nb: len(l.Fichiers)}
 	// Le nom vient de l'expéditeur : pas question de remplir en silence un dossier existant.
 	m.mu.Lock()
-	connue := slices.ContainsFunc(m.receptions, func(q *Reception) bool { return strings.EqualFold(q.Dest, r.Dest) })
+	connue := slices.ContainsFunc(m.receptions, func(q *Reception) bool { return memeChemin(q.Dest, r.Dest) })
 	m.mu.Unlock()
 	if es, err := os.ReadDir(r.Dest); !fusion && !connue && err == nil && len(es) > 0 {
 		return nil, errExiste
@@ -242,7 +269,7 @@ func (m *Moteur) recevoir(ctx context.Context, lien, dest string, fusion bool) (
 	// Même dossier d'arrivée : on remplace l'ancienne réception et on reprend où elle en était.
 	for {
 		m.mu.Lock()
-		i := slices.IndexFunc(m.receptions, func(q *Reception) bool { return strings.EqualFold(q.Dest, r.Dest) })
+		i := slices.IndexFunc(m.receptions, func(q *Reception) bool { return memeChemin(q.Dest, r.Dest) })
 		if i < 0 {
 			break
 		}
@@ -458,14 +485,19 @@ func (e *envoi) terminer() error {
 		return err
 	}
 	e.racine.Remove(e.part() + ".etat")
+	if e.Exec && !estWindows {
+		e.racine.Chmod(e.dest, 0o755)
+	}
 	marquerWeb(e.abs) // avant la date : l'écrire la modifierait
 	t := time.UnixMilli(e.Mtime)
 	return e.racine.Chtimes(e.dest, t, t)
 }
 
+// complet : même taille, et pas plus ancien que l'original. Un fichier reçu par le
+// navigateur porte la date du téléchargement : il ne faut pas le reprendre à zéro.
 func complet(racine *os.Root, dest string, f fichier) bool {
 	s, err := racine.Stat(dest)
-	return err == nil && s.Mode().IsRegular() && s.Size() == f.Taille && s.ModTime().Unix() == f.Mtime/1000
+	return err == nil && s.Mode().IsRegular() && s.Size() == f.Taille && s.ModTime().Unix() >= f.Mtime/1000
 }
 
 func (m *Moteur) telecharger(ctx context.Context, r *Reception, conns int) error {

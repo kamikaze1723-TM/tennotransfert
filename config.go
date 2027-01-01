@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const version = "3.1.0"
+const version = "3.5.0"
 
 // Config : les réglages modifiables dans l'onglet Connexion.
 type Config struct {
@@ -37,6 +37,8 @@ type Config struct {
 	Demarrage     bool   `json:"demarrage"`
 	AntiVeille    bool   `json:"antiVeille"`
 	Notifications bool   `json:"notifications"`
+	Domaine       bool   `json:"domaine"`  // liens par nom de domaine
+	Service       string `json:"service"`  // l'annuaire, transfert.tennocore.com
 	LiensApp      bool   `json:"liensApp"` // ouvrir les liens tennotransfert://
 }
 
@@ -50,6 +52,8 @@ func (c Config) verifier() error {
 		return errors.New("une limite de vitesse ne peut pas être négative")
 	case c.Connexions < 1 || c.Connexions > 32:
 		return errors.New("le nombre de connexions doit être compris entre 1 et 32")
+	case c.Domaine && !formeService.MatchString(c.Service) && !boucleLocale(c.Service):
+		return errors.New("nom de domaine des liens invalide")
 	case (c.Cert == "") != (c.Cle == ""):
 		return errors.New("il faut le certificat et sa clé, ou aucun des deux")
 	}
@@ -89,10 +93,16 @@ func ecrireAtomique(p string, b []byte) error {
 }
 
 func lireEtat(dir string) (etatDisque, error) {
-	accueil, _ := os.UserHomeDir()
+	reception, _ := os.UserHomeDir()
+	for _, d := range dossiersPerso() {
+		if d.Nom == "Téléchargements" {
+			reception = d.Chemin
+		}
+	}
 	e := etatDisque{Config: Config{
 		Port: 8443, PortAuto: true, UPnP: true, Connexions: 8,
-		Reception: filepath.Join(accueil, "Downloads"), AntiVeille: true, Notifications: true, LiensApp: true,
+		Reception: reception, AntiVeille: true, Notifications: true, LiensApp: true,
+		Domaine: true, Service: servicePropose,
 	}}
 	b, err := os.ReadFile(filepath.Join(dir, "etat.json"))
 	if os.IsNotExist(err) {

@@ -1,0 +1,24 @@
+services:
+  annuaire:
+    build: .
+    command: ["annuaire"]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      TENNO_DOMAINE: transfert.tennocore.com
+      TENNO_CONTACT: ${TENNO_CONTACT:?adresse de contact, dans le fichier .env}
+      TENNO_MAGASIN: ${TENNO_MAGASIN:-}
+      TENNO_PROXY: "1"
+      TENNO_WEB: ":8080"
+      TENNO_DNS: ":5353"
+      TENNO_ACME: ${TENNO_ACME:-https://acme-v02.api.letsencrypt.org/directory}
+    ports:
+      - "127.0.0.1:8090:8080"
+      - "${IP_VPS:?adresse IPv4 du VPS, dans le fichier .env}:53:5353/udp"
+      - "${IP_VPS}:53:5353/tcp"
+    volumes:
+      - annuaire:/config
+volumes:
+  annuaire:

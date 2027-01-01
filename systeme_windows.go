@@ -16,6 +16,23 @@ import (
 
 const estWindows = true
 
+func iconeAffichee() bool { return true }
+
+func dossiersPerso() (l []entree) {
+	h, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	for _, d := range [][2]string{{"Desktop", "Bureau"}, {"Downloads", "Téléchargements"}, {"Documents", "Documents"}, {"Videos", "Vidéos"}} {
+		if i, err := os.Stat(filepath.Join(h, d[0])); err == nil && i.IsDir() {
+			l = append(l, entree{d[1], filepath.Join(h, d[0])})
+		}
+	}
+	return
+}
+
+func annuaire() error { return errors.New("l'annuaire se lance sur un serveur Linux") }
+
 var (
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
 	user32   = syscall.NewLazyDLL("user32.dll")

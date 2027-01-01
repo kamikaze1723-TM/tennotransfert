@@ -24,12 +24,22 @@ details{border-top:1px solid var(--trait);padding-top:18px;margin-top:28px}summa
 <p id="non" hidden>Ce navigateur ne sait pas enregistrer un dossier complet. Ouvre ce lien dans <b>Chrome ou Edge sur PC</b>, ou utilise l'application ci-dessous.</p>
 <div id="prog" hidden><canvas id="bar" role="img" aria-label="Progression"></canvas><div id="info"><span id="a"></span><span id="b" class="doux"></span></div></div>
 <p id="etat" role="status"></p><p id="err" role="alert"></p>
-<details id="alt" hidden><summary>Gros dossier, ou connexion très rapide ? Utilise l'application Windows</summary>
-<p>Elle reprend un gros fichier là où il s'est arrêté, même après un redémarrage, et continue en tâche de fond. Lance-la, puis colle le lien dans « Recevoir ». Windows peut afficher un avertissement, car elle n'est pas signée.</p>
+<details id="alt" hidden><summary>Gros dossier, ou connexion très rapide ? Utilise l'application</summary>
+<p>Elle reprend un gros fichier là où il s'est arrêté, même après un redémarrage, et continue en tâche de fond. Lance-la, puis colle le lien dans « Recevoir ». <span id="magnote">Windows peut afficher un avertissement, car elle n'est pas signée.</span></p>
 <div class="r"><a class="b s" id="exe">Télécharger l'application</a><a class="b s" id="app2">Ouvrir dans l'application</a><button class="s" id="cp">Copier le lien</button></div></details>
-</section></main>
+</section><p class="doux" id="conf" hidden style="font-size:14px;margin:18px 4px">Les fichiers viennent directement du PC de l'expéditeur, sans passer par ce site. <a href="/confidentialite" style="color:var(--lien)">Confidentialité</a></p></main>
 <script>
-const $=i=>document.getElementById(i),jeton=location.hash.slice(1).split('.')[0],base='/'+encodeURIComponent(jeton)+'/';
+const $=i=>document.getElementById(i),[jeton,code]=location.hash.includes('~')?location.hash.slice(1).split('~'):[location.hash.slice(1).split('.')[0]];
+let base='/'+encodeURIComponent(jeton)+'/';
+const MAGASIN='%MAGASIN%',annuaire=!!code||MAGASIN[0]!='%';
+// Sur transfert.tennocore.com, cette page demande seulement où est le PC de l'expéditeur, puis lui parle directement.
+async function localiser(){
+  if(!code)return;
+  const r=await fetch('/api/trouver',{method:'POST',body:JSON.stringify({code})}),j=await r.json();
+  if(!r.ok)throw Object.assign(new Error(j.erreur),{absent:r.status==404});
+  const c=[[j.hote,j.port]];if(j.hoteLocal)c.push([j.hoteLocal,j.portLocal]);let e;
+  for(const[h,p]of c){const b='https://'+h+':'+p+'/'+encodeURIComponent(jeton)+'/';try{await fetch(b+'liste',{method:'HEAD',signal:AbortSignal.timeout(12000)});base=b;return}catch(x){e=x}}
+  throw Object.assign(e,{muet:1})}
 const BLOC=32*2**20,CONN=6,TAMPON=4*2**20,pause=ms=>new Promise(r=>setTimeout(r,ms));
 const oct=n=>{for(const u of['o','Ko','Mo','Go']){if(n<1000)return(u=='o'?Math.round(n):n.toFixed(1).replace('.',','))+' '+u;n/=1000}return n.toFixed(2).replace('.',',')+' To'};
 const dur=s=>s>359999?'--':s>=3600?Math.floor(s/3600)+' h '+Math.floor(s%3600/60)+' min':s>=60?Math.floor(s/60)+' min '+Math.floor(s%60)+' s':Math.ceil(s)+' s';
@@ -46,22 +56,36 @@ function dessiner(){const cv=$('bar'),r=devicePixelRatio||1,W=cv.clientWidth,H=1
   for(let i=0;i<240;i++){const m=Math.min(t,L.total-i*t);if(m<=0)break;const f=Math.min(1,cases[i]/m),X=Math.round(i%40*(w+g)*r)/r,Y=(i/40|0)*(k+g);x.fillStyle=coul(f==1?'recu':'leve');x.fillRect(X,Y,w,k);if(f>0&&f<1){x.fillStyle=coul('vol');x.fillRect(X,Y+k-Math.max(2,k*f),w,Math.max(2,k*f))}}
   cv.setAttribute('aria-label',Math.floor(L.total?fait/L.total*100:100)+' % reçu')}
 
+const maj1=s=>s.charAt(0).toUpperCase()+s.slice(1);
 async function init(){
   if(!isSecureContext){$('intro').hidden=false;$('go').href='https://'+location.host+'/'+location.hash;return}
   $('app').hidden=false;
+  if(annuaire&&!jeton){$('nom').textContent='TennoTransfert';$('desc').textContent='Ouvre le lien complet qu\'on t\'a envoyé pour voir les fichiers.';$('nav').hidden=true;$('conf').hidden=false;return}
+  if(annuaire)$('conf').hidden=false;
+  try{await localiser()}catch(e){$('nom').textContent=e.absent?'Expéditeur hors ligne':e.muet?'Expéditeur injoignable':'Service indisponible';
+    $('desc').textContent=e.absent?'Son PC est éteint, ou TennoTransfert n\'y est pas lancé. Recharge la page quand il sera de retour.':e.muet?'Son PC est éteint, ou sa connexion bloque l\'accès. S\'il est allumé, il doit regarder l\'onglet Connexion de TennoTransfert.':maj1(e.message)+'.';$('nav').hidden=true;return}
   try{const r=await fetch(base+'liste');if(r.status==503){$('nom').textContent='Partage en pause';$('desc').textContent='L\'expéditeur a mis ce partage en pause. Recharge la page plus tard.';$('nav').hidden=true;return}if(!r.ok)throw 0;L=await r.json()}
   catch{$('nom').textContent='Lien indisponible';$('desc').textContent='Le partage est terminé, ou le lien est incomplet. Demande-en un nouveau.';$('nav').hidden=true;return}
   document.title=$('nom').textContent=L.nom;
   $('desc').textContent=L.fichiers.length.toLocaleString('fr')+' fichiers, '+oct(L.total);
-  if(L.exe&&/Windows/.test(navigator.userAgent)){$('alt').hidden=false;$('exe').href=base+'tennotransfert.exe';$('app2').href='tennotransfert://'+location.host+'/'+location.hash}
+  const lin=/Linux/.test(navigator.userAgent)&&!/Android/.test(navigator.userAgent);if(lin)$('exe').hidden=$('magnote').hidden=true;
+  if(lin||L.exe&&/Windows/.test(navigator.userAgent)){$('alt').hidden=false;$('exe').href=/^https:/.test(MAGASIN)?MAGASIN:base+'tennotransfert.exe';if(/^https:/.test(MAGASIN))$('magnote').hidden=true;$('app2').href='tennotransfert://'+location.host+'/'+location.hash}
   if(!window.showDirectoryPicker){$('nav').hidden=true;$('non').hidden=false;if(navigator.brave)$('non').innerHTML='Brave bloque l\'enregistrement d\'un dossier complet. Ouvre ce lien dans <b>Chrome ou Edge</b>, ou utilise l\'application ci-dessous. Tu peux aussi activer <b>brave://flags/#file-system-access-api</b> puis relancer Brave.';$('alt').open=true}
 }
 $('cp').onclick=async()=>{try{await navigator.clipboard.writeText('https://'+location.host+'/'+location.hash);$('cp').textContent='Lien copié'}catch{$('err').textContent="Copie le lien depuis la barre d'adresse."}};
 $('dl').onclick=async()=>{
   if(encours)return;
   if(!dest){try{dest=await showDirectoryPicker({mode:'readwrite',id:'partage'})}catch(e){if(e.name!='AbortError')$('err').textContent=e.message;return}}
+  if(!averti&&await chercherBloques()){averti=true;const n=bloques.size;
+    $('err').textContent=(n>1?n+' fichiers bloqués':'1 fichier bloqué')+' par ton navigateur (.dll, .ini…) :\n'+noms([...bloques]);
+    $('etat').textContent=conseil();$('alt').open=true;$('dl').textContent='Continuer sans ces fichiers';return}
   await telecharger();
 };
+// Par sécurité, Chrome et Edge refusent d'écrire certains fichiers (.dll, .ini, .lnk…). On le sait avant de commencer.
+let averti=false;const bloques=new Set,refuse=x=>x.name=='TypeError'||/not allowed/i.test(x.message);
+const noms=l=>l.slice(0,30).join('\n')+(l.length>30?'\net '+(l.length-30)+' autres':'');
+const conseil=()=>'Pour tout avoir, utilise l\'application ci-dessous : colle le même lien et choisis le même dossier que dans le navigateur. Elle garde ce qui est déjà là et prend seulement ce qui manque.';
+async function chercherBloques(){const vus=new Map;for(const f of L.fichiers){const n=f.p.slice(f.p.lastIndexOf('/')+1);if(!vus.has(n)){let b=false;try{await dest.getFileHandle(n)}catch(x){b=refuse(x)}vus.set(n,b)}if(vus.get(n))bloques.add(f.p)}return bloques.size}
 
 async function telecharger(){
   encours=true;fait=recus=0;cases=new Float64Array(240);let pos=0;for(const f of L.fichiers){f.d=pos;pos+=f.s}$('dl').disabled=true;$('prog').hidden=false;$('err').textContent='';$('etat').textContent='Garde cet onglet ouvert.';
@@ -85,10 +109,11 @@ async function telecharger(){
     await Promise.all(Array.from({length:CONN},async()=>{for(const[e,n]of{[Symbol.iterator]:()=>({next:()=>taches.next()})})await traiter(e,n)}));
   }catch(e){echecs.push(e.message)}
   clearInterval(tic);clearInterval(tac);annoncer();aff();$('b').textContent='';verrou?.release();encours=false;$('dl').disabled=false;
-  if(echecs.length){$('etat').textContent='';$('err').textContent=echecs.length+' élément(s) en échec :\n'+echecs.slice(0,15).join('\n');$('dl').textContent='Réessayer ce qui manque'}
+  if(echecs.length){$('etat').textContent=bloques.size?conseil():'';if(bloques.size)$('alt').open=true;$('err').textContent=(echecs.length>1?echecs.length+' éléments manquants':'1 élément manquant')+' :\n'+noms(echecs);$('dl').textContent='Réessayer ce qui manque'}
   else{$('etat').textContent='Terminé, tout est dans « '+L.nom+' ».';$('dl').textContent='Vérifier à nouveau'}
 
   async function ouvrir(e){
+    if(bloques.has(e.p))throw new Error('bloqué par le navigateur');
     const i=e.p.lastIndexOf('/'),d=await dossier(i<0?'':e.p.slice(0,i)),nom=e.p.slice(i+1);
     // Chrome n'écrit le vrai fichier qu'à la fin : bonne taille et plus récent que l'original = déjà complet.
     const h=await d.getFileHandle(nom,{create:true}),f=await h.getFile();
@@ -126,7 +151,7 @@ async function bloc(e,debut,long){
       fait-=plein;noter(e.d+debut+ok,-plein);
       if(ok>depart)essai=0;
       if(x.fatal||++essai>=8){fait-=ok;noter(e.d+debut,-ok);throw x}
-      await pause(Math.min(30000,500*2**essai));
+      await pause(Math.min(30000,500*2**essai));if(code&&essai>2)await localiser().catch(()=>{}); // son adresse a pu changer
     }finally{clearTimeout(garde);ac.abort()} // libère la connexion si on abandonne en route
   }
 }

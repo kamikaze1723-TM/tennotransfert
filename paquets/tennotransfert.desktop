@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=TennoTransfert
+GenericName=Partage de fichiers
+Comment=Envoyer et recevoir des dossiers complets de PC à PC
+Exec=tennotransfert
+Icon=tennotransfert
+Terminal=false
+Categories=Network;FileTransfer;P2P;
+Keywords=partage;transfert;fichiers;dossier;envoyer;recevoir;
+StartupNotify=false
+StartupWMClass=TennoTransfert

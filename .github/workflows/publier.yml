@@ -47,5 +47,7 @@ jobs:
         run: |
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o TennoTransfert.exe .
           CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o tennotransfert-linux-amd64 .
-          sha256sum TennoTransfert.exe tennotransfert-linux-amd64 > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" TennoTransfert.exe tennotransfert-linux-amd64 SHA256SUMS.txt --generate-notes
+          sudo apt-get install -y squashfs-tools && sh paquets/linux.sh
+          mv sortie/TennoTransfert-x86_64.AppImage .
+          sha256sum TennoTransfert.exe TennoTransfert-x86_64.AppImage tennotransfert-linux-amd64 > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" TennoTransfert.exe TennoTransfert-x86_64.AppImage tennotransfert-linux-amd64 SHA256SUMS.txt --generate-notes

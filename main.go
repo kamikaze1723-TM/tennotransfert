@@ -4,6 +4,7 @@
 //	tennotransfert --fond               pareil, sans ouvrir la fenêtre
 //	tennotransfert <dossier ou lien>    ouvre l'application sur ce dossier ou ce lien
 //	tennotransfert serveur              version sans écran, administrée par le web
+//	tennotransfert annuaire             le service derrière transfert.tennocore.com
 package main
 
 import (
@@ -33,6 +34,8 @@ func main() {
 	switch arg {
 	case "serveur":
 		err = serveur()
+	case "annuaire":
+		err = annuaire()
 	case "version", "--version":
 		fmt.Println(version)
 	default:
@@ -46,13 +49,13 @@ func main() {
 
 func signaux() <-chan os.Signal {
 	c := make(chan os.Signal, 1)
-	signal.Notify(c, os.Interrupt, syscall.SIGTERM)
+	signal.Notify(c, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	return c
 }
 
 // ---- Application sur PC ----
 
-type instance struct{ Hote, Cle string }
+type instance struct{ Hote, Cle, Version string }
 
 func (i instance) appeler(route string, corps any) error {
 	b, _ := json.Marshal(corps)
@@ -144,7 +147,17 @@ func bureau(arg string) error {
 	fi := filepath.Join(dir, "instance.json")
 	if b, err := os.ReadFile(fi); err == nil {
 		var i instance
-		if json.Unmarshal(b, &i) == nil && i.Hote != "" && i.appeler("demande", demande) == nil {
+		ok := json.Unmarshal(b, &i) == nil && i.Hote != ""
+		if ok && i.Version != version && i.appeler("quitter", struct{}{}) == nil {
+			// Une autre version tourne : on prend sa place, les réceptions reprennent.
+			for range 100 {
+				if _, err := os.Stat(fi); err != nil {
+					break
+				}
+				time.Sleep(200 * time.Millisecond)
+			}
+			time.Sleep(500 * time.Millisecond)
+		} else if ok && i.appeler("demande", demande) == nil {
 			if fond {
 				return nil
 			}
@@ -164,7 +177,7 @@ func bureau(arg string) error {
 	if err != nil {
 		return err
 	}
-	i := instance{ln.Addr().String(), alea(24)}
+	i := instance{ln.Addr().String(), alea(24), version}
 	b, _ := json.Marshal(i)
 	if err := ecrireAtomique(fi, b); err != nil {
 		return err
@@ -188,10 +201,10 @@ func bureau(arg string) error {
 	m.demarrer()
 	if reprise {
 		oublierAncienNom()
-		if m.cfg.Demarrage {
-			if err := demarrageAuto(true); err != nil {
-				log.Println("démarrage automatique :", err)
-			}
+	}
+	if m.cfg.Demarrage { // le programme a pu changer de place
+		if err := demarrageAuto(true); err != nil {
+			log.Println("démarrage automatique :", err)
 		}
 	}
 	if m.cfg.LiensApp {
@@ -291,12 +304,12 @@ func serveur() error {
 			http.Redirect(w, r, "https://"+r.Host+"/", http.StatusTemporaryRedirect)
 		})
 	}
-	servirDouble(ln, func() tls.Certificate {
+	servirDouble(ln, m.choisirCertificat(func() tls.Certificate {
 		m.mu.Lock()
 		c := m.cfg
 		m.mu.Unlock()
 		return m.certificat(c)
-	}, enClair, a)
+	}), enClair, a)
 	m.demarrer()
 	fmt.Printf("\n  TennoTransfert %s\n  Fichiers       : %s\n  Partage public : port %d\n  Administration : https://<ton-serveur>%s\n\n", version, racine, m.cfg.Port, adresse[strings.LastIndex(adresse, ":"):])
 	<-signaux()

@@ -116,18 +116,21 @@ func TestListeHostile(t *testing.T) {
 	var corps func(w io.Writer)
 	h := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { corps(w) }))
 	defer h.Close()
-	s := &source{h.URL + "/jeton/", h.Client()}
-	for _, l := range []string{
+	s := &source{base: h.URL + "/jeton/", web: h.Client()}
+	listes := []string{
 		`{"nom":"../x","fichiers":[]}`,
 		`{"nom":"a/b","fichiers":[]}`,
 		`{"nom":"x","fichiers":[{"p":"../../etc/passwd","s":1}]}`,
-		`{"nom":"x","fichiers":[{"p":"C:/Windows/x","s":1}]}`,
 		`{"nom":"x","fichiers":[{"p":"a\\b","s":1}]}`,
 		`{"nom":"x","fichiers":[{"p":"a","s":-5}]}`,
-		`{"nom":"x","fichiers":[{"p":"a","s":1},{"p":"A","s":1}]}`,
+		`{"nom":"x","fichiers":[{"p":"a","s":1},{"p":"a","s":1}]}`,
 		`{"nom":"x","fichiers":[{"p":"a.partage-partiel","s":1}]}`,
 		`{"nom":"x","fichiers":[],"dossiers":["../y"]}`,
-	} {
+	}
+	if estWindows { // ailleurs, « C: » et « A » à côté de « a » sont des noms ordinaires
+		listes = append(listes, `{"nom":"x","fichiers":[{"p":"C:/Windows/x","s":1}]}`, `{"nom":"x","fichiers":[{"p":"a","s":1},{"p":"A","s":1}]}`)
+	}
+	for _, l := range listes {
 		corps = func(w io.Writer) { io.WriteString(w, l) }
 		if _, err := s.liste(context.Background()); err == nil {
 			t.Error("liste acceptée :", l)

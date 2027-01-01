@@ -98,16 +98,15 @@ func aiguiller(ln net.Listener) (clair, chiffre *ecouteur) {
 }
 
 // servirDouble sert enClair en HTTP et chiffre en HTTPS sur le même écouteur.
-// Le certificat est redemandé à chaque connexion : un renouvellement est pris sans redémarrer.
-func servirDouble(ln net.Listener, cert func() tls.Certificate, enClair, chiffre http.Handler) (arreter func()) {
+// Le certificat est choisi à chaque connexion : un renouvellement est pris sans redémarrer.
+func servirDouble(ln net.Listener, cert func(*tls.ClientHelloInfo) (*tls.Certificate, error), enClair, chiffre http.Handler) (arreter func()) {
 	muet := log.New(io.Discard, "", 0)
 	a, b := aiguiller(ln)
 	s1 := &http.Server{Handler: enClair, ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 2 * time.Minute, ErrorLog: muet}
 	s2 := &http.Server{Handler: chiffre, ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 2 * time.Minute, ErrorLog: muet,
 		TLSNextProto: map[string]func(*http.Server, *tls.Conn, http.Handler){}}
 	go s1.Serve(a)
-	go s2.Serve(tls.NewListener(b, &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"},
-		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { c := cert(); return &c, nil }}))
+	go s2.Serve(tls.NewListener(b, &tls.Config{GetCertificate: cert, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}))
 	return func() { ln.Close(); s1.Close(); s2.Close() }
 }
 
@@ -150,6 +149,13 @@ func (m *Moteur) certificat(c Config) tls.Certificate {
 
 // lien construit le lien à envoyer. Le jeton est après le # : il ne circule jamais en clair.
 func (m *Moteur) lien(p *Partage) string {
+	if l := m.lienDomaine(p); l != "" {
+		return l
+	}
+	return m.lienDirect(p)
+}
+
+func (m *Moteur) lienDirect(p *Partage) string {
 	port := m.cfg.PortPublic
 	if port == 0 {
 		port = m.reseau.Port
@@ -184,7 +190,7 @@ func (m *Moteur) ouvrir(port int, c Config) error {
 	if m.proxy {
 		enClair = m
 	}
-	arr := servirDouble(ln, func() tls.Certificate { return m.certificat(c) }, enClair, m)
+	arr := servirDouble(ln, m.choisirCertificat(func() tls.Certificate { return m.certificat(c) }), enClair, m)
 	m.mu.Lock()
 	m.reseau.arreter, m.reseau.Port, m.reseau.Erreur, m.reseau.Veille = arr, port, "", false
 	m.mu.Unlock()
@@ -219,6 +225,7 @@ func (m *Moteur) fermerReseau() {
 func (m *Moteur) boucleReseau() {
 	for {
 		d := m.passerReseau()
+		m.reveillerDomaine()
 		select {
 		case <-m.relance:
 		case <-time.After(d):
@@ -366,6 +373,17 @@ func ipLocale() net.IP {
 // testerAcces essaie de se joindre soi-même par l'adresse publique. Un succès
 // prouve l'ouverture ; un échec ne prouve rien, beaucoup de box refusent ce détour.
 func (m *Moteur) testerAcces(ctx context.Context) (bool, string) {
+	m.mu.Lock()
+	conf, ouvert, connu := m.cfg, m.reseau.Port, m.domaine.id != nil
+	m.mu.Unlock()
+	if conf.parDomaine() && ouvert != 0 && connu { // l'annuaire essaie de se connecter à ce PC, de l'extérieur
+		if r, err := m.presenter(ctx, conf, ouvert); err == nil {
+			if r.Joignable {
+				return true, "Ton PC a été joint depuis Internet. Tout est bon."
+			}
+			return false, "Ton PC n'a pas pu être joint depuis Internet. Vérifie le port sur ta box et le pare-feu de ce PC."
+		}
+	}
 	m.mu.Lock()
 	hote, port, emp := m.cfg.Adresse, m.cfg.PortPublic, empreinte(m.certificat(m.cfg).Certificate[0])
 	if hote == "" {

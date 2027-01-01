@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TennoTransfert</title>
+<meta name="google" content="notranslate"><title>TennoTransfert</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23133a52'/%3E%3Cpath d='M7 12h17l-5-5M25 20H8l5 5' fill='none' stroke='%235cc3ee' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
 :root{--fond:#0f1624;--rail:#18232f;--carte:#172230;--champ:#0d1420;--leve:#223141;--trait:#2c3d4e;--texte:#eef4f8;--doux:#9db0c0;--action:#1d7ba3;--action2:#2690bd;--lien:#6cc7ee;--recu:#33b979;--vertf:#12362a;--vertt:#26694c;--vol:#e0a83a;--ambref:#33290f;--ambret:#7a5d1f;--alerte:#ff9a8c;--rougef:#3a1d1e;--rouget:#7c3a38;color-scheme:dark}
@@ -66,10 +66,13 @@ dialog form{display:grid;gap:14px;padding:22px;margin:0}.fin{display:flex;justif
 <h2 id="tR">Téléchargements</h2><p class="doux" id="videR">Rien à recevoir pour l'instant. Si la connexion coupe, la réception reprend toute seule.</p><div class="liste" id="lR"></div></section>
 <section id="connexion" hidden><div class="tete"><h1>Connexion et réseau</h1><button class="b" id="tester">Tester l'accès</button></div><div id="puces"></div><div id="aides"></div>
 <form id="reg">
+<div class="carte"><h2>Liens de partage</h2>
+<label class="ch"><input type="checkbox" name="domaine"><span>Utiliser un nom de domaine dans les liens<br><small>Ton pote n'a plus d'alerte de sécurité dans son navigateur. Le domaine sert seulement à trouver ton PC : les fichiers vont directement d'un PC à l'autre.</small></span></label>
+<label class="c">Nom de domaine<input name="service" spellcheck="false" placeholder="transfert.tennocore.com"></label></div>
 <div class="carte"><h2>Accès depuis Internet</h2><div class="gr">
 <label>Port local<input name="port" type="number" min="1" max="65535" required></label>
 <label>Port public<input name="portPublic" type="number" min="0" max="65535" placeholder="Même port"><small>À remplir si tu as redirigé un autre port sur ta box.</small></label>
-<label>Adresse dans les liens<input name="adresse" placeholder="IP publique" spellcheck="false"><small>IP, nom de domaine ou adresse https:// complète.</small></label></div>
+<label>Adresse dans les liens<input name="adresse" placeholder="IP publique" spellcheck="false"><small>Si tu en mets une, elle remplace le nom de domaine ci-dessus.</small></label></div>
 <label class="ch"><input type="checkbox" name="upnp"><span>Ouvrir le port automatiquement sur la box (UPnP)</span></label>
 <label class="ch"><input type="checkbox" name="portAuto"><span>Choisir un autre port si indisponible</span></label>
 <details><summary>Certificat SSL / Nom de domaine</summary><div class="gr" style="margin-top:12px"><label>Certificat (PEM)<input name="cert" spellcheck="false"></label><label>Clé privée (PEM)<input name="cle" spellcheck="false"></label></div><p class="aide" style="margin-top:8px">Avec un vrai certificat, ton pote ne voit plus d'avertissement dans son navigateur.</p></details></div>
@@ -79,12 +82,13 @@ dialog form{display:grid;gap:14px;padding:22px;margin:0}.fin{display:flex;justif
 <label>Connexions simultanées<input name="connexions" type="number" min="1" max="32" required><small>8 convient par défaut. Monte à 16 si l'autre PC est loin.</small></label></div></div>
 <div class="carte"><h2>Application</h2>
 <label class="c">Dossier de réception<span class="champ"><input name="reception" spellcheck="false"><button type="button" class="b" id="chR">Parcourir</button></span></label>
-<label class="ch bureau"><input type="checkbox" name="demarrage"><span>Lancer au démarrage de Windows<br><small>Sans fenêtre, juste l'icône près de l'horloge.</small></span></label>
+<label class="ch bureau"><input type="checkbox" name="demarrage"><span><span class="win">Lancer au démarrage de Windows</span><span class="lin">Lancer à l'ouverture de session</span><br><small>En tâche de fond, sans ouvrir la fenêtre.</small></span></label>
 <label class="ch bureau"><input type="checkbox" name="antiVeille"><span>Empêcher la mise en veille pendant un transfert</span></label>
 <label class="ch bureau"><input type="checkbox" name="notifications"><span>Me prévenir quand un transfert se termine</span></label>
-<label class="ch bureau"><input type="checkbox" name="liensApp"><span>Ouvrir les liens de partage dans l'application</span></label>
+<label class="ch bureau"><input type="checkbox" name="liensApp"><span>Ouvrir les liens de partage dans l'application<span class="lin"><br><small>Ajoute aussi TennoTransfert au menu des applications.</small></span></span></label>
 <div class="serveur act"><button type="button" class="b" id="mdp">Changer le mot de passe</button><button type="button" class="b" id="deco">Se déconnecter</button></div></div>
 <button class="b p w">Enregistrer les modifications</button><p class="doux petit" id="modif" hidden>Modifications non enregistrées</p></form>
+<p class="doux petit" id="sansIcone" hidden>Ton bureau n'affiche pas d'icône près de l'horloge. TennoTransfert continue quand même en tâche de fond : pour le rouvrir, lance-le depuis le menu des applications.</p>
 <div class="tete doux petit"><span id="ver"></span><button class="b d bureau" id="quitter">Quitter et arrêter les transferts</button></div></section>
 </main></div>
 
@@ -157,7 +161,7 @@ function creerE(p){
       bt('stop','Arrêter',()=>demander('Arrêter ce partage ?','Le lien ne marchera plus et les envois en cours seront coupés. Tes fichiers ne sont pas touchés.','Arrêter le partage').then(o=>o&&go('supprimer')()),'d')),
     _.lb=h('div',{class:'lien'},ic('lien'),_.lien=h('input',{readonly:'','aria-label':'Lien à envoyer',onfocus:e=>e.target.select()}),h('button',{type:'button',title:'Copier le lien','aria-label':'Copier le lien',onclick:()=>copier(_.lien)},ic('copie'))),
     _.note=h('div',{class:'bande'},ic('alerte'),_.nt=h('span')),
-    _.det=h('div',{class:'det'},_.ch=h('p',{class:'doux petit chemin'}),_.vis=h('div',{class:'vis'}),_.pied=h('p',{class:'doux petit'}),
+    _.det=h('div',{class:'det'},_.ch=h('p',{class:'doux petit chemin'}),_.sec=h('p',{class:'doux petit chemin'}),_.vis=h('div',{class:'vis'}),_.pied=h('p',{class:'doux petit'}),
       h('div',{class:'act'},bt('relire','Actualiser la liste des fichiers',()=>faire('partage',{ID:p.id,Action:'actualiser'},'Fichiers relus')),E.bureau?bt('dossier','Ouvrir le dossier',()=>faire('ouvrir',{ID:p.id})):null,
         bt('lien','Changer de lien',()=>demander('Changer de lien ?','L\'ancien lien ne marchera plus. Il faudra envoyer le nouveau.','Changer de lien').then(o=>o&&go('nouveau-lien')())))));
   n._=_;return n}
@@ -170,9 +174,9 @@ function majE(_,p){
   _.barre.hidden=!mes.length;_.r.style.width=f*100+'%';_.pc.textContent=(f>=1?'100':virg(Math.floor(f*1000)/10,1))+' %';
   poser(_.pause,p.pause?'lire':'pause',p.pause?'Reprendre':'Pause',()=>faire('partage',{ID:p.id,Action:p.pause?'reprise':'pause'}));_.pause.hidden=p.fini;
   if(_.lien.value!=p.lien)_.lien.value=p.lien;_.lb.hidden=_.cop.hidden=!p.lien||p.fini;
-  const avis=[p.sensibles?nb(p.sensibles,'élément')+' sensible'+(p.sensibles>1?'s':'')+' dans ce partage (clés, mots de passe, dossier .git) : vérifie que c\'est voulu.':'',!p.elements?.length&&/^([A-Za-z]:\\|\/)$/.test(p.chemin)?'Tu partages un disque entier.':'',p.ignores?nb(p.ignores,'élément')+' non partagé'+(p.ignores>1?'s':'')+' : raccourcis système ou fichiers illisibles.':''].filter(Boolean).join(' ');
+  const avis=[p.sensibles?nb(p.sensibles,'élément')+' sensible'+(p.sensibles>1?'s':'')+' dans ce partage (clés, mots de passe, dossier .git) : vérifie que c\'est voulu.':'',!p.elements?.length&&/^([A-Za-z]:\\|\/)$/.test(p.chemin)?'Tu partages un disque entier.':'',p.ignores?nb(p.ignores,'élément')+' non partagé'+(p.ignores>1?'s':'')+' : raccourcis système ou fichiers illisibles.':'',E.domaine.etat=='encours'&&p.lien&&p.lien==p.lienDirect?'Le lien en '+E.reglages.service+' arrive dans une minute ou deux.':''].filter(Boolean).join(' ');
   txt(_.nt,p.erreur||(p.fini?'Ce lien a expiré. Arrête ce partage et recrée-le pour avoir un nouveau lien.':avis));_.note.hidden=!_.nt.textContent;_.note.className='bande'+(p.erreur?' ko':'');
-  const o=ouverts.has(p.id);_.det.hidden=!o;_.d.setAttribute('aria-expanded',o);if(!o)return;
+  const o=ouverts.has(p.id);_.det.hidden=!o;_.d.setAttribute('aria-expanded',o);if(!o)return;txt(_.sec,p.lien&&p.lienDirect&&p.lien!=p.lienDirect&&!p.fini?'Lien de secours, sans le nom de domaine : '+p.lienDirect:'');
   liste(_.vis,p.visiteurs.map(v=>({...v,id:v.ip})),()=>{const _={},n=h('div',{},h('div',{class:'leg nombre'},_.a=h('span'),_.b=h('span',{class:'doux'})),_.c=h('canvas',{role:'img'}));n._=_;return n},(_,v)=>{
     const q=pc(v.fait,p.total);txt(_.a,v.fait>=p.total?v.ip+' a tout reçu':v.ip+' : '+virg(q,1)+' %');
     txt(_.b,v.vitesse?deb(v.vitesse)+(dur((p.total-v.fait)/v.vitesse)?', reste '+dur((p.total-v.fait)/v.vitesse):''):v.fait>=p.total?'Terminé':'À l\'arrêt, dernier contact à '+new Date(v.vu*1000).toLocaleTimeString('fr',{timeStyle:'short'}));carte(_.c,v.carte,virg(q,1)+' % envoyé')});
@@ -198,19 +202,25 @@ function majR(_,r){
 
 function etatLigne(){const n=E.reseau;
   if(n.erreur)return['ko','Port indisponible'];if(n.veille)return['','Port fermé, rien à partager'];if(!n.port||n.box=='recherche'||n.box=='')return['att','Connexion en cours'];if(!n.publique&&!E.reglages.adresse)return['ko','Pas d\'accès Internet'];
-  if(cgnat())return['ko','IP partagée par l\'opérateur'];if(n.box=='ouvert')return['ok','Accessible, port '+n.port];return['att','Port à vérifier']}
+  if(E.domaine.joignable=='oui')return['ok','Accessible, port '+n.port];if(E.domaine.joignable=='non')return['ko','Pas joignable'];if(cgnat())return['ko','IP partagée par l\'opérateur'];if(n.box=='ouvert')return['ok','Accessible, port '+n.port];return['att','Port à vérifier']}
 const cgnat=()=>{const n=E.reseau;return n.box=='ouvert'&&n.ipBox&&n.publique&&n.ipBox!=n.publique};
 let essaiAcces=null;
 function diag(){const n=E.reseau,R=E.reglages,l=[],port=R.portPublic||n.port;
   l.push(n.veille?['ok','Port fermé tant que rien n\'est partagé','']:n.port?['ok','Port '+n.port+(n.box=='ouvert'?' ouvert':' à l\'écoute'),'']:['ko','Aucun port ouvert',n.erreur]);
-  if(n.veille){}else if(!R.upnp)l.push(['att','UPnP désactivé','Redirige le port TCP '+port+' vers '+(n.locale||'cette machine')+', port '+n.port+', dans les réglages de ta box ou de ton pare-feu.']);
+  if(n.veille){}else if(E.domaine.joignable=='oui'&&n.box!='ouvert')l.push(['ok','Port redirigé','']);
+  else if(!R.upnp)l.push(['att','UPnP désactivé','Redirige le port TCP '+port+' vers '+(n.locale||'cette machine')+', port '+n.port+', dans les réglages de ta box ou de ton pare-feu.']);
   else l.push({ouvert:['ok','UPnP actif',''],refus:['ko','UPnP refusé',maj1(n.boxDetail)+'. Redirige toi-même un port TCP vers '+n.locale+', port '+n.port+'. Chez Free, demande une adresse IPv4 « full stack » si aucun port ne passe.'],absente:['ko','Box introuvable','Active l\'UPnP dans ta box, ou redirige toi-même le port TCP '+port+' vers '+n.locale+'.']}[n.box]||['att','Recherche de la box','']);
   if(cgnat())l.push(['ko','IP partagée','La box annonce '+n.ipBox+', Internet voit '+n.publique+'. Demande une IPv4 dédiée à ton opérateur.']);
   else if(n.publique||!R.adresse)l.push(n.publique?['ok','IP publique : '+n.publique,'']:['ko','IP publique introuvable','Vérifie ta connexion Internet.']);
   if(n.vitesseLan){const g=n.vitesseLan,t=g>=4294?'plus de 4 Gbit/s':g>=1000?virg(g/1000,1).replace(',0','')+' Gbit/s':g+' Mbit/s';l.push([g>1000?'ok':'att','Carte : '+t,g>1000?'':'Ta carte réseau te limite à environ '+Math.round(g*.115)+' Mo/s, même avec une fibre plus rapide.'])}
+  const D=E.domaine;
+  if(D.etat=='pret')l.push(['ok','Liens en '+R.service,'']);
+  else if(D.etat=='encours')l.push(['att','Certificat en préparation','La première fois, ça peut prendre deux minutes. En attendant, les liens utilisent ton adresse IP.']);
+  else if(D.etat=='erreur')l.push(['att','Nom de domaine indisponible',maj1(D.detail)+'. '+(E.partages.some(p=>p.lien&&p.lien!=p.lienDirect)?'Tes liens de secours, dans Détails, marchent toujours.':'Les liens utilisent ton adresse IP. Nouvel essai automatique.')]);
+  if(D.joignable&&!essaiAcces)l.push(D.joignable=='oui'?['ok','Joignable depuis Internet','']:['ko','Pas joignable depuis Internet','Vérifie que le port TCP '+port+' arrive bien sur ce PC, et que le pare-feu de ce PC autorise TennoTransfert.']);
   if(essaiAcces)l.push([essaiAcces.ok?'ok':'att',essaiAcces.ok?'Accès vérifié':'Accès non confirmé',essaiAcces.ok?'':essaiAcces.message]);
   const grave=l.some(x=>x[0]=='ko')?'ko':l.some(x=>x[0]=='att')?'att':''; // le certificat informe, il n'alarme pas
-  l.push(R.cert||/^https:/.test(R.adresse)?['ok','Certificat reconnu','']:['att','Certificat auto-signé','L\'application vérifie l\'empreinte du certificat, pas le navigateur : ton pote y passe un avertissement, et quelqu\'un placé sur son réseau pourrait intercepter le lien. Pour une protection complète dans le navigateur, utilise un nom de domaine avec un vrai certificat (plus bas).']);
+  if(D.etat!='pret'||R.adresse)l.push(R.cert||/^https:/.test(R.adresse)?['ok','Certificat reconnu','']:['att','Certificat auto-signé','L\'application vérifie l\'empreinte du certificat, pas le navigateur : ton pote y passe un avertissement, et quelqu\'un placé sur son réseau pourrait intercepter le lien. Pour une protection complète dans le navigateur, utilise un nom de domaine dans les liens (plus bas).']);
   const k=JSON.stringify(l);if(diag.k==k)return;diag.k=k;
   $('#puces').className=grave;
   $('#puces').replaceChildren(...l.map(([c,t])=>h('span',{class:'badge '+c},ic(c=='ok'?'ok':c=='ko'?'non':'alerte'),t)));
@@ -270,7 +280,7 @@ $('#quitter').onclick=async()=>{if(await demander('Quitter TennoTransfert ?','Te
 $('#fL').onsubmit=async e=>{e.preventDefault();$('#eL').textContent='';const r=await fetch('/api/connexion',{method:'POST',headers:{'X-Partage':'1'},body:JSON.stringify({MotDePasse:$('#mp').value})});if(r.ok){$('#mp').value='';maj()}else $('#eL').textContent=maj1((await r.json()).erreur)};
 
 function rendre(){
-  document.body.classList.toggle('srv',!E.bureau);$$('.bureau').forEach(x=>x.hidden=!E.bureau);$$('.serveur').forEach(x=>x.hidden=E.bureau);
+  document.body.classList.toggle('srv',!E.bureau);$$('.bureau').forEach(x=>x.hidden=!E.bureau);$$('.serveur').forEach(x=>x.hidden=E.bureau);$$('.win').forEach(x=>x.hidden=!E.windows);$$('.lin').forEach(x=>x.hidden=E.windows);$('#sansIcone').hidden=!E.bureau||E.icone;
   $('#vE').textContent=deb(E.montant);$('#vR').textContent=deb(E.descendant);
   const aE=E.partages.reduce((n,p)=>n+p.visiteurs.filter(v=>v.vitesse).length,0),aR=E.receptions.filter(r=>r.etat=='encours').length;$('#nE').textContent=aE||'';$('#nR').textContent=aR||'';
   const[c,t]=etatLigne();$('#ligne .pt').className='pt '+c;$('#ligne span:last-child').textContent=t;$('#ver').textContent='Version '+E.version;

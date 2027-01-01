@@ -32,7 +32,8 @@ type fichier struct {
 	ID     string `json:"i"` // dépend du chemin, de la taille et de la date : reste juste après une actualisation
 	Chemin string `json:"p"`
 	Taille int64  `json:"s"`
-	Mtime  int64  `json:"m"` // millisecondes
+	Mtime  int64  `json:"m"`           // millisecondes
+	Exec   bool   `json:"x,omitempty"` // exécutable sous Linux
 	debut  int64  // position dans le dossier mis bout à bout
 }
 
@@ -122,11 +123,11 @@ func scanner(racine, nom string, seulement []string) (*liste, int, error) {
 			return nil
 		}
 		i, err := d.Info()
-		if err != nil || !d.Type().IsRegular() || strings.Contains(rel, suffixe) {
+		if err != nil || !d.Type().IsRegular() || strings.Contains(rel, suffixe) || strings.Contains(rel, `\`) {
 			ignores++ // liens symboliques, fichiers illisibles, réceptions inachevées
 			return nil
 		}
-		f := fichier{Chemin: rel, Taille: i.Size(), Mtime: i.ModTime().UnixMilli(), debut: l.Total}
+		f := fichier{Chemin: rel, Taille: i.Size(), Mtime: i.ModTime().UnixMilli(), debut: l.Total, Exec: !estWindows && i.Mode()&0o100 != 0}
 		s := sha256.Sum256(fmt.Appendf(nil, "%s\n%d\n%d", f.Chemin, f.Taille, f.Mtime))
 		f.ID = hex.EncodeToString(s[:12])
 		l.Fichiers = append(l.Fichiers, f)
@@ -304,6 +305,9 @@ func servirAccueil(w http.ResponseWriter, r *http.Request) {
 
 // ServeHTTP : /{jeton}/liste, /{jeton}/b/{fichier}, /{jeton}/tennotransfert.exe
 func (m *Moteur) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if m.autoriserPage(w, r) {
+		return
+	}
 	jeton, reste, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	if !ok || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
 		servirAccueil(w, r)
